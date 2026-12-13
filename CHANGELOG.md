@@ -7,7 +7,37 @@ while it is below 1.0: the interface may still change between minor
 versions, and anything that does will be said here plainly rather than
 left for you to find.
 
-## v0.5.6 — 2026-12-12
+## v0.5.7 — 2026-12-13
+
+The first public release. v0.5.6 is withdrawn: it could not be
+installed, set up, or used.
+
+### Why v0.5.6 is withdrawn
+
+`install.sh` had never run against a published release, and the
+production `compose.yaml` had never run at all — the lab uses its own.
+Running both end to end on a clean machine found eight faults, each
+enough to stop a new user by itself: the installer refused to run on
+Alpine, the compose file was invalid, the panel was unreachable, the
+first administrator could not be created, the first apply had nowhere
+to deliver, and the first bundle was never adopted. All are fixed and
+the whole path is verified on a clean machine.
+
+### Also in this release
+
+- **The refusal page is ours, always.** open-appsec writes a 274 KB
+  vendor page from inside its own module. The filter that replaces it
+  was rendered only for hosts with the WAF on — and the attachment's
+  agent reloads its policy on its own schedule, so the vendor page
+  reached visitors in the gaps. It is rendered for every host now.
+- **The refusal page carries a way out.** A large centred code, the
+  product's mark, the reference, and — when `RPM_UNBLOCK_FORM` and
+  `RPM_UNBLOCK_URL` are set — a button that files a review request.
+  Setting those up is part of the documented procedure now.
+- **Settings stopped asking to save changes nobody made.** The
+  location card loads separately and reported its value after the page
+  had taken its baseline, so the arrival looked like an edit.
+
 
 The first public release.
 
