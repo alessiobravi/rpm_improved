@@ -24,8 +24,17 @@
  * characters, and the two part company the moment a curly quote or a
  * non-breaking space is pasted in -- producing exactly the malformed
  * response this file exists to avoid. */
-function build(eventID, requestID) {
+function build(eventID, requestID, unblockURL) {
     var ref = eventID || requestID || "none";
+    /* The link is left out rather than guessed at: a button that leads
+     * nowhere is worse than none, and RPM_UNBLOCK_URL is unset on plenty
+     * of installations. */
+    var ask = "";
+    if (unblockURL) {
+        ask = '<p class="ask"><a class="btn" href="' + unblockURL +
+            (unblockURL.indexOf("?") === -1 ? "?" : "&") + 'id=' + ref +
+            '">Ask for this to be unblocked</a></p>';
+    }
     return '<!doctype html><html lang="en"><head><meta charset="utf-8">' +
         '<meta name="viewport" content="width=device-width,initial-scale=1">' +
         '<meta name="robots" content="noindex,nofollow">' +
@@ -38,25 +47,41 @@ function build(eventID, requestID) {
         '.w{min-height:100%;display:flex;align-items:center;justify-content:center;padding:24px}' +
         '.c{max-width:520px;width:100%;background:var(--card);border:1px solid var(--rule);' +
         'border-radius:14px;padding:28px}' +
-        '.code{font:600 13px/1 ui-monospace,SFMono-Regular,Menlo,monospace;' +
-        'letter-spacing:.14em;color:var(--dim);text-transform:uppercase}' +
-        'h1{font-size:21px;margin:12px 0 8px;letter-spacing:-.02em}' +
-        'p{margin:0 0 14px;color:var(--dim)}' +
-        '.mk{display:block;margin:0 0 14px}' +
-        '.r{font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--dim);' +
+        '.code{font:700 clamp(3.4rem,14vw,5rem)/1 ui-sans-serif,system-ui,' +
+        '-apple-system,Segoe UI,Roboto,sans-serif;letter-spacing:-.03em;' +
+        'text-align:center;margin:0 0 2px;color:var(--fg)}' +
+        '.sub{font:600 12px/1 ui-monospace,SFMono-Regular,Menlo,monospace;' +
+        'letter-spacing:.16em;text-transform:uppercase;color:var(--dim);' +
+        'text-align:center;margin:0 0 14px}' +
+        'h1{font-size:19px;margin:10px 0 8px;letter-spacing:-.02em;text-align:center}' +
+        'p{margin:0 0 14px;color:var(--dim);text-align:center}' +
+        '.hd{text-align:center;margin:0 0 18px}' +
+        '.mk{display:block;margin:0 auto 10px}' +
+        '.wm{font:700 15px/1 ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,sans-serif;' +
+        'letter-spacing:.22em;text-transform:uppercase;color:var(--fg)}' +
+        '.ask{margin:18px 0 0;text-align:center}' +
+        '.btn{display:inline-block;padding:9px 16px;border-radius:9px;' +
+        'background:var(--fg);color:var(--bg);text-decoration:none;' +
+        'font-weight:600;font-size:14px}' +
+        '.r{font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--dim);text-align:center;' +
         'border-top:1px solid var(--rule);padding-top:12px;word-break:break-all}' +
         '</style></head><body><div class="w"><div class="c">' +
-        '<svg class="mk" viewBox="0 0 48 48" width="34" height="34" aria-hidden="true">' +
+        '<div class="hd">' +
+        '<svg class="mk" viewBox="0 0 48 48" width="72" height="72" aria-hidden="true">' +
         '<path d="M24 4.5 44 13.5 24 22.5 4 13.5z" fill="#8FB4DC"/>' +
         '<path d="M24 26.2 44 17.2v6.1L24 32.3 4 23.3v-6.1z" fill="#2FB3AE"/>' +
         '<path d="M24 36 44 27v6.1L24 42.1 4 33.1V27z" fill="#E5A93C"/>' +
         '</svg>' +
-        '<div class="code">403 &middot; refused</div>' +
+        '<div class="wm">RPM Improved</div>' +
+        '</div>' +
+        '<div class="code">403</div>' +
+        '<div class="sub">refused</div>' +
         '<h1>That request was refused</h1>' +
         '<p>It matched a rule that protects this site. If you were doing something ' +
         'ordinary, this is worth reporting &mdash; quote the reference below and it ' +
         'can be looked up exactly.</p>' +
         '<div class="r">reference: ' + ref + '</div>' +
+        ask +
         '</div></div></body></html>';
 }
 
@@ -72,7 +97,8 @@ function isWAFBlock(r) {
 
 function header(r) {
     if (!isWAFBlock(r)) { return; }
-    var body = build(r.headersOut["X-Event-ID"], r.variables.request_id);
+    var body = build(r.headersOut["X-Event-ID"], r.variables.request_id,
+        r.variables.rpm_unblock_url);
     r.variables.rpm_block_body = body;
     r.headersOut["Content-Length"] = String(body.length);
     r.headersOut["Content-Type"] = "text/html; charset=utf-8";

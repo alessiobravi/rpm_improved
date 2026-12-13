@@ -104,10 +104,25 @@ command -v openssl >/dev/null 2>&1 \
 
 # A port already in use is the most common reason this fails after a
 # long pull, so it is worth the few milliseconds to look first.
+#
+# This check exists only to turn a confusing failure into a clear one, so
+# it must never refuse an install that would have worked. When it cannot
+# tell, it says the port is free and lets Docker be the judge.
+#
+# BusyBox lsof -- which is the lsof on Alpine, and so on a great many
+# Docker hosts -- ignores -i and -sTCP, prints every open file it can see
+# and exits 0. Trusting its exit status made this refuse to install on
+# every such machine, claiming port 80 was in use when nothing held it.
+# So the port has to appear in the output, not merely in the arguments.
 port_busy() {
-  if command -v ss >/dev/null 2>&1; then ss -ltn 2>/dev/null | awk '{print $4}' | grep -qE "[:.]$1\$"
-  elif command -v lsof >/dev/null 2>&1; then lsof -iTCP:"$1" -sTCP:LISTEN >/dev/null 2>&1
-  else return 1
+  if command -v ss >/dev/null 2>&1; then
+    ss -ltn 2>/dev/null | awk '{print $4}' | grep -qE "[:.]$1$"
+  elif command -v netstat >/dev/null 2>&1; then
+    netstat -ltn 2>/dev/null | awk '{print $4}' | grep -qE "[:.]$1$"
+  elif command -v lsof >/dev/null 2>&1; then
+    lsof -nP -iTCP:"$1" -sTCP:LISTEN 2>/dev/null | grep -qE "[:.]$1[[:space:]]*\(LISTEN\)$"
+  else
+    return 1
   fi
 }
 H="${HTTP_PORT:-80}"; S="${HTTPS_PORT:-443}"
@@ -191,10 +206,15 @@ docker compose up -d >/dev/null 2>&1 || die "containers failed to start. 'docker
 # Waiting is the difference between "it started" and "it works": the
 # database migrates on first boot, so the panel answers a little after
 # the containers are up.
+# The panel is published on loopback, not on 80: port 80 belongs to the
+# sites this proxies, and nginx answers 404 there until a host is
+# configured. Probing 80 reported failure on a perfectly good install.
+PANEL_PORT="$(grep -E '^RPM_PANEL_PORT=' .env 2>/dev/null | cut -d= -f2- || true)"
+PANEL_PORT="${PANEL_PORT:-81}"
 say "waiting for the panel…"
 i=0
 while [ "$i" -lt 60 ]; do
-  if $GET "http://127.0.0.1:$H/" >/dev/null 2>&1; then
+  if $GET "http://127.0.0.1:$PANEL_PORT/api/v1/health" >/dev/null 2>&1; then
     ok "the panel is answering"
     break
   fi
@@ -212,8 +232,21 @@ if [ "$MODE" = "upgrade" ]; then
 fi
 
 printf '\n  \033[32mInstalled.\033[0m\n\n'
-say "Open  http://<this-host>:$H/  and create the first administrator."
+say "The panel is on 127.0.0.1:$PANEL_PORT — loopback, not the open internet."
+say "From your own machine:"
+printf '\n      ssh -N -L 8080:127.0.0.1:%s %s@%s\n\n' "$PANEL_PORT" "$(id -un)" "$(hostname)"
+say "then open  http://127.0.0.1:8080/  and create the first administrator."
 say "It owns the installation."
+say "Ports $H and $S serve the sites you proxy, not the panel:"
+say "opening them before you configure a site answers 404."
+printf '\n'
+say "To give the panel a permanent address, publish it like any other"
+say "site once you are signed in: Proxy Hosts -> New, your domain,"
+say "forwarding to  rpm-core  port  8080  over http, then Apply. Give"
+say "it a certificate and an access list before you rely on it."
+say "Set RPM_UNBLOCK_FORM=true and RPM_UNBLOCK_URL in .env if you want"
+say "a refused visitor to be able to ask for a review."
+say "docs/INSTALL.md has the whole path."
 printf '\n'
 say "Back up $WORK/.env somewhere else, today."
 say "DATA_ENCRYPTION_KEY in it opens every certificate key and stored"

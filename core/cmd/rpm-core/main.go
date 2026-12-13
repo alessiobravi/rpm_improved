@@ -376,6 +376,21 @@ func cmdServe() error {
 	auth.SessionTTL, auth.IdleTTL = cfg.SessionMax, cfg.SessionIdle
 	api.SetLockout(cfg.LoginAttempts, cfg.LoginLockout)
 
+	// A fresh installation has no tenant until something makes one, and
+	// the first administrator cannot be created without it.
+	tid, terr := s.EnsureTenant(ctx, cfg.Tenant)
+	if terr != nil {
+		return fmt.Errorf("ensure tenant %q: %w", cfg.Tenant, terr)
+	}
+	// The proxy that ships in the same compose project is a node like any
+	// other; without it the first apply has nowhere to go.
+	local := os.Getenv("RPM_NODE_AGENT_URL")
+	if local == "" {
+		local = "http://127.0.0.1:9443"
+	}
+	if nerr := s.EnsureLocalNode(ctx, tid, local); nerr != nil {
+		return fmt.Errorf("ensure local node: %w", nerr)
+	}
 	svc := configured(s, cfg)
 	svc.Log = log
 

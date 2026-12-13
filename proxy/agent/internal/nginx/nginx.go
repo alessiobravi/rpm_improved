@@ -89,3 +89,20 @@ func (r *Runner) Describe(out string, err error) string {
 	}
 	return fmt.Sprintf("%s\n(exit: %v)", out, err)
 }
+
+// Quit asks the running master to finish its connections and exit. It takes
+// the same prefix and conf as Reload, for the same reason: nginx reads them to
+// find the pid file, so the wrong pair signals nothing.
+func (r *Runner) Quit(ctx context.Context, prefix, conf string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	args := []string{}
+	if prefix != "" {
+		args = append(args, "-p", prefix)
+	}
+	if conf != "" {
+		args = append(args, "-c", conf)
+	}
+	args = append(args, "-e", "/dev/stderr")
+	return r.run(ctx, append(args, "-s", "quit")...)
+}

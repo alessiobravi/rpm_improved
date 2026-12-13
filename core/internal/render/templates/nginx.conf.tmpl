@@ -74,7 +74,6 @@ http {
     js_shared_dict_zone zone=rpm_counters:8M type=number timeout=24h evict;
     js_path /usr/share/nginx/njs/;
     js_import counters from counters.js;
-{{- if .WAFAnywhere }}
     # Our own page for a WAF refusal. The attachment writes a 274 KB
     # vendor page from inside its own module, where error_page cannot
     # reach it -- but it uses nginx's output chain, so a filter can.
@@ -82,7 +81,14 @@ http {
     # Holds the page between the header filter, which must set the
     # length, and the body filter, which sends it.
     js_var $rpm_block_body;
-{{- end }}
+
+    # The address a wrongly-refused visitor can use to ask for the block
+    # to be lifted. The page the attachment replaces has no such link,
+    # and neither did ours: a reference nobody can send anywhere is a
+    # dead end. Empty when unset, and the page then leaves the link out.
+    map $host $rpm_unblock_url {
+        default "{{ .UnblockURL }}";
+    }
     js_set $rpm_count counters.count;
 {{- if .CrowdSec.Enabled }}
 

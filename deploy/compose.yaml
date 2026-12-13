@@ -17,7 +17,6 @@ services:
     # Required by the open-appsec attachment: shared-memory IPC with the agent.
     ipc: service:appsec-agent
     depends_on: [appsec-agent]
-    environment:
     ports:
       # Ports are variables so a host that already serves something on
       # 80 or 443 can still run this. The container side never moves:
@@ -31,7 +30,13 @@ services:
       - "${PROXY_HTTPS_PORT:-443}:443"
       - "${PROXY_HTTPS_PORT:-443}:443/udp"       # HTTP/3
     volumes:
-      - bundles:/var/lib/rpm/bundles:ro   # config is READ-ONLY to nginx
+      # The whole directory, writable, as one volume. The agent stages a
+      # bundle at /var/lib/rpm/staging/N and promotes it by renaming it
+      # into /var/lib/rpm/bundles/N -- and rename(2) cannot cross a
+      # filesystem boundary. Mounting only the bundles subdirectory put
+      # the two on different devices, so every apply failed at the flip
+      # with "invalid cross-device link" and rolled back.
+      - bundles:/var/lib/rpm
       - nginx-logs:/var/log/nginx
       - cache:/var/cache/nginx/rpm
     networks: [edge, control]
@@ -73,11 +78,31 @@ services:
       - DATA_ENCRYPTION_KEY=${DATA_ENCRYPTION_KEY:?set DATA_ENCRYPTION_KEY — openssl rand -base64 32}
       - RPM_DB_DSN=postgres://rpm:${DB_PASSWORD:?set DB_PASSWORD}@rpm-db:5432/rpm?sslmode=disable
       - RPM_LISTEN=:8080
+      # The proxy is a different container here, so the default of
+      # 127.0.0.1 would point rpm-core at itself. Reloads travel this way.
+      - RPM_NODE_AGENT_URL=http://rpm-proxy:9443
       # Passkeys need a secure context: browsers expose the WebAuthn API only
       # over HTTPS (or localhost), and the origin must match exactly. Left
       # unset the panel simply hides the passkey button rather than failing.
       - RPM_WEBAUTHN_RPID=${WEBAUTHN_RPID:-}
       - RPM_WEBAUTHN_ORIGIN=${WEBAUTHN_ORIGIN:-}
+    ports:
+      # The panel. Bound to loopback, because this is the administrator
+      # interface and Docker publishes ports by writing DNAT rules that
+      # are evaluated before your firewall's INPUT chain -- a port opened
+      # here ignores ufw and firewalld entirely.
+      #
+      # Reach it from your own machine with an SSH tunnel:
+      #   ssh -N -L 8080:127.0.0.1:81 you@this-host
+      # then open http://127.0.0.1:8080/
+      #
+      # Once you can sign in, the usual way to keep reaching it is a proxy
+      # host in the panel itself, pointing at rpm-core:8080, with a
+      # certificate and an access list in front of it.
+      #
+      # Set RPM_PANEL_BIND=0.0.0.0 to publish it on every interface. Do
+      # that only behind something that controls who connects.
+      - "${RPM_PANEL_BIND:-127.0.0.1}:${RPM_PANEL_PORT:-81}:8080"
     volumes:
       - csctl:/ext/crowdsec
       # Scheduled backups. Its own volume on purpose: an archive
@@ -87,7 +112,10 @@ services:
       # so country rules need no second MaxMind account. Nothing is
       # redistributed — this reads a file CrowdSec put on this host.
       - cs-data:/crowdsec-data:ro
-      - bundles:/var/lib/rpm/bundles     # read-write: core renders here
+      # No bundles mount: configuration reaches a proxy over the agent
+      # protocol, not a shared volume. It has to, because a frontend on
+      # another host cannot share one -- and a delivery path used only by
+      # the local proxy would be a path the fleet never exercises.
       - policy:/ext/appsec
       - nginx-logs:/var/log/nginx:ro     # log collector for rollups
       - certs:/var/lib/rpm/certs

@@ -59,6 +59,73 @@ The whole process, what the machine needs, and what each refusal means:
 **[Adding a proxy frontend](FRONTENDS.md)**.
 
 
+## Reaching the panel, and then publishing it
+
+The panel is published on **loopback only** — `127.0.0.1:81` on the host
+that runs it. That is deliberate: it is the administrator interface, and
+Docker publishes ports by writing DNAT rules that are evaluated *before*
+your firewall's INPUT chain, so a port opened here would ignore ufw and
+firewalld entirely.
+
+**Ports 80 and 443 serve the sites you proxy, not the panel.** Opening
+`http://your-host/` before you have configured anything answers 404,
+which is nginx saying it has no site for that name — not a fault.
+
+### First sign-in, over a tunnel
+
+From your own machine:
+
+```bash
+ssh -N -L 8080:127.0.0.1:81 you@your-host
+```
+
+Then open **http://127.0.0.1:8080/** and create the first administrator.
+It owns the installation.
+
+### Then give it a permanent address
+
+The panel is an ordinary upstream, so publish it the same way you publish
+anything else — this is also the quickest way to see the thing working:
+
+1. **Proxy Hosts → New**, domain `rpm.example.com` — whatever name points
+   at this host.
+2. Forward to **`rpm-core`** on port **`8080`**, scheme `http`. That name
+   resolves on the internal network; it is the panel you are looking at.
+3. **Save**, then **Apply**.
+4. Give it a certificate: **Certificates → New**, Let's Encrypt, that
+   domain. Port 80 must be reachable from the internet for http-01.
+5. Put an **access list** in front of it, or a client certificate. It is
+   an administrator interface on the open internet otherwise.
+6. While you are here, give the refusal page somewhere to send people.
+   A visitor stopped by the WAF sees a reference and, if you set these,
+   a button that files a review request:
+
+   ```
+   RPM_UNBLOCK_FORM=true
+   RPM_UNBLOCK_URL=https://rpm.example.com/unblock
+   ```
+
+   Both, or neither — the button only appears when the URL is set, and
+   the endpoint only answers when the form is on. `/unblock` is served
+   by `rpm-core` itself, so the address is the panel's own name with
+   `/unblock` on the end.
+
+   One caution the variable's own documentation repeats: it has to be
+   an address **a blocked visitor can still reach**. Someone refused on
+   `shop.example.com` can reach the panel's name; someone refused on
+   the panel itself cannot, and for them the link goes nowhere. Filing
+   a request does not unblock anybody — it records one, and a person
+   decides.
+
+After the first apply the proxy restarts once, by itself, to pick up the
+configuration it was given — it starts on the image's own configuration
+when no bundle exists yet, and a reload cannot change which file nginx
+reads. It comes back within a few seconds.
+
+Once that is live you can close the tunnel and use the name.
+
+---
+
 ## What the installer does
 
 `install.sh` is deliberately boring and readable — 180 lines of shell

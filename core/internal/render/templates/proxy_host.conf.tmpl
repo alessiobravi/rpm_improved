@@ -406,12 +406,19 @@ server {
 {{- end }}
 
     location / {
-{{- if and (ne .WAF.Mode "") (ne .WAF.Mode "inactive") }}
         # Replace the attachment's vendor page with ours. The filters
         # pass everything else through untouched; see blockpage.js.
+        #
+        # Rendered for every host, not only those with the WAF on. The
+        # attachment's agent reloads its policy on its own schedule, so in
+        # the moments after a host is switched off -- and while an agent is
+        # restarting, before any policy has reached it -- the attachment can
+        # still block while this configuration says it cannot. Rendering the
+        # filter conditionally meant the vendor page reached visitors in
+        # exactly those windows. It costs nothing when nothing blocks: the
+        # filter returns immediately unless the attachment set X-Event-ID.
         js_header_filter blockpage.header;
         js_body_filter   blockpage.body;
-{{- end }}
 {{- if $.CrowdSecOn }}
         # Reputation first: a banned address should not reach the WAF, the
         # cache or the backend. Checked HERE, not at server level, because

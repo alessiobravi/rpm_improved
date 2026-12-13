@@ -235,6 +235,29 @@ func (s *Server) activate(ctx context.Context, rev int64, allowRollback bool) pr
 			"delivering the WAF policy failed: "+err.Error())
 	}
 
+	// A proxy that came up before any bundle existed is running the image's
+	// own configuration, and `nginx -s reload` re-reads the file nginx was
+	// started with. So on a fresh installation the first apply reported
+	// success, nginx carried on serving the default, and every request got
+	// 404 with nothing to say why. A reload cannot adopt the first bundle;
+	// only a restart can.
+	if s.LiveConf == "" {
+		prefix := filepath.Join(s.Bundles.Root, "current")
+		conf := filepath.Join(prefix, "nginx.conf")
+		if out, terr := s.Nginx.Test(ctx, prefix, conf); terr != nil {
+			s.Log.Error("first bundle does not validate", "rev", rev, "err", terr)
+			return s.revert(ctx, prev, allowRollback, done, protocol.StageReload, s.Nginx.Describe(out, terr))
+		}
+		s.Bundles.Prune(s.Keep)
+		s.Log.Info("first bundle activated; restarting nginx to adopt it", "rev", rev)
+		// Answer first, then go. The caller is waiting on this response, and
+		// a connection that dies mid-reply is reported as a failed apply and
+		// rolled back -- undoing the bundle that was just made to work.
+		s.restartAfterReply()
+		return done(protocol.StageActive, true,
+			"first bundle activated; nginx is restarting to serve it")
+	}
+
 	out, err := s.Nginx.Reload(ctx, s.LivePrefix, s.LiveConf)
 	if err != nil {
 		s.Log.Error("reload failed", "rev", rev, "err", err)
@@ -485,4 +508,22 @@ func min(a, b int) int {
 		return a
 	}
 	return b
+}
+
+// restartAfterReply ends nginx a moment after the current response has been
+// written, so the supervisor starts it again on the bundle that is now in
+// place. The entrypoint chooses its configuration at startup; this is what
+// makes it choose again.
+//
+// `restart: unless-stopped` is what carries this out -- it is set on the
+// proxy in every compose file here and in the command the enrolment wizard
+// hands over, and it is what the agent relies on to come back.
+func (s *Server) restartAfterReply() {
+	go func() {
+		time.Sleep(1500 * time.Millisecond)
+		s.Log.Info("ending nginx so it restarts on the bundle")
+		if out, err := s.Nginx.Quit(context.Background(), s.LivePrefix, s.LiveConf); err != nil {
+			s.Log.Error("could not end nginx; restart the proxy by hand", "err", err, "out", out)
+		}
+	}()
 }

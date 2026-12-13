@@ -38,6 +38,11 @@ export function SettingsScreen({ onChanged }: { onChanged: () => void }) {
   // filled anything in, so arriving at Settings and leaving again asked
   // whether to save edits nobody had made.
   const [loaded, setLoaded] = useState(false);
+  // The location card fetches its own value and reports it upwards, so
+  // it lands AFTER the rest of the page. Taking the baseline before it
+  // arrived made the arrival itself look like an edit: opening Settings
+  // and leaving again asked whether to save changes nobody had made.
+  const [locLoaded, setLocLoaded] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
   useErrorToast(err, () => setErr(null));
@@ -194,11 +199,12 @@ export function SettingsScreen({ onChanged }: { onChanged: () => void }) {
     </Section>
 
     <Section t="Where the proxies are" n="the centre of the attack map">
-      <FleetLocation value={loc} onChange={setLoc} />
+      <FleetLocation value={loc} onChange={setLoc}
+        onSettled={() => setLocLoaded(true)} />
     </Section>
 
     <SaveBar ownSave={save} busy={busy}
-      values={loaded ? { allow, trusted, loc, failOpen } : null} />
+      values={loaded && locLoaded ? { allow, trusted, loc, failOpen } : null} />
 
   </>);
 }
@@ -276,9 +282,13 @@ function TrialSettings() {
  *  overridable because a guess from a hosting provider's address is
  *  often wrong by a continent.
  */
-function FleetLocation({ value, onChange }: {
+function FleetLocation({ value, onChange, onSettled }: {
   value: { lat: string; lon: string; place: string };
   onChange: (v: { lat: string; lon: string; place: string }) => void;
+  // Called once this card's own request has finished, whether it
+  // answered or failed. The page cannot take a baseline for
+  // "unchanged" until the value it will compare against has arrived.
+  onSettled: () => void;
 }) {
   const [d, setD] = useState<{ lat: number | null; lon: number | null; source: string; note?: string } | null>(null);
   const lat = value.lat, lon = value.lon;
@@ -323,7 +333,8 @@ function FleetLocation({ value, onChange }: {
     });
     // The box says back what was chosen, not just where it was.
     if (x.place) setPlace(x.place);
-  }).catch(() => setD(null));
+    onSettled();
+  }).catch(() => { setD(null); onSettled(); });
   useEffect(() => { load(); }, []);
   if (!d) return null;
   return (

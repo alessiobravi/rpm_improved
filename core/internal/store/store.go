@@ -906,3 +906,44 @@ func KnownSchema() int {
 	}
 	return n
 }
+
+// EnsureTenant makes certain the configured tenant exists.
+//
+// Everything scoped to a tenant looks it up by name and fails when it is
+// absent, which is the right behaviour for a query and the wrong
+// behaviour for a fresh installation: the row was only ever created by
+// the `seed` command, which exists for the lab. A clean deployment
+// therefore came up with no tenant, and creating the first administrator
+// answered 500 "no tenant named \"default\"" -- the installation could
+// not be set up at all.
+//
+// It is idempotent, so it can run on every start, and it uses the
+// configured name rather than a literal: an installation that sets
+// RPM_TENANT gets that one.
+func (s *Store) EnsureTenant(ctx context.Context, name string) (int64, error) {
+	var id int64
+	err := s.Pool.QueryRow(ctx, `
+		INSERT INTO tenant (name, slug)
+		VALUES ($1, lower(regexp_replace($1, '[^a-zA-Z0-9]+', '-', 'g')))
+		ON CONFLICT (name) DO UPDATE SET name = EXCLUDED.name
+		RETURNING id`, name).Scan(&id)
+	return id, err
+}
+
+// EnsureLocalNode gives a fresh installation the proxy it already ships.
+//
+// Applying configuration refuses with "no enabled nodes" when the tenant
+// has none, and the node row was only ever created by the `seed`
+// command. So a clean deployment could sign in, define a proxy host, and
+// then be told there was nowhere to put it -- with a perfectly healthy
+// rpm-proxy running beside it in the same compose project.
+//
+// It seeds only when the tenant has no nodes at all, so an operator who
+// renames or removes this one does not find it back after a restart.
+func (s *Store) EnsureLocalNode(ctx context.Context, tenantID int64, agentURL string) error {
+	_, err := s.Pool.Exec(ctx, `
+		INSERT INTO node (tenant_id, name, agent_url, enabled)
+		SELECT $1, 'local', $2, true
+		WHERE NOT EXISTS (SELECT 1 FROM node WHERE tenant_id = $1)`, tenantID, agentURL)
+	return err
+}
