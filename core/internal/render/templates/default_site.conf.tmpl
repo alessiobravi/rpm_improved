@@ -1,0 +1,43 @@
+# Default site: answers any hostname that matches no other server block.
+#
+# Without this, nginx serves whichever server block sorts first to an unknown
+# Host header -- quietly exposing an unrelated site to anyone who points a
+# domain at this address. default_server makes the fallback explicit.
+server {
+    listen 80 default_server;
+    server_name _;
+    access_log off;
+{{- if eq .Mode "444" }}
+    # 444: close the connection without a response. Nothing to fingerprint.
+    return 444;
+{{- else if eq .Mode "redirect" }}
+    return 302 {{ .Redirect }};
+{{- else if eq .Mode "html" }}
+    default_type text/html;
+    return 200 '{{ .HTML }}';
+{{- else }}
+    # Inside a location, NOT at server level. error_page is resolved in a
+    # location context: a server-level `return 404` sends nginx's own bare
+    # page and ours never appears. The same trap the refusal and
+    # maintenance pages each hit, and it looks identical to working.
+    location / {
+        return 404;
+    }
+{{- end }}
+{{- if .ErrorCodes }}
+
+    # Styled pages, so a stranger who points a domain here -- or a colleague
+    # whose DNS is one record out -- meets something that says what happened
+    # rather than a bare line over a horizontal rule and the server name.
+{{- range $code := .ErrorCodes }}
+    error_page {{ $code }} /__rpm_e{{ $code }};
+    location = /__rpm_e{{ $code }} {
+        internal;
+        alias /var/lib/rpm/current/pages/error-{{ $code }}.html;
+        default_type text/html;
+        ssi on;
+        add_header Cache-Control "no-store" always;
+    }
+{{- end }}
+{{- end }}
+}

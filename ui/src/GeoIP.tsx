@@ -1,0 +1,271 @@
+import { useEffect, useRef, useState } from "react";
+import { get, post, put, del } from "./api";
+import { Sec, Pill, Empty, Loading } from "./ui";
+import { notify } from "./Toasts";
+import { WORLD } from "./world";
+import { countryName } from "./countries";
+import { useAsk } from "./Ask";
+
+type Loaded = {
+  present: boolean; age_days?: number; built_on?: string; freshness?: string;
+  database?: { filename: string; size_bytes: number; uploaded_at: string;
+    build_date?: string; origin?: string };
+};
+type Providers = {
+  current: string;
+  crowdsec: { available: boolean; name?: string; bytes?: number; built_on?: string;
+    age_days?: number; stale: boolean; detail: string };
+  attribution: string; note: string;
+};
+
+const ORIGIN: Record<string, string> = {
+  maxmind: "your MaxMind account",
+  crowdsec: "the copy CrowdSec keeps",
+  upload: "a file uploaded here",
+};
+
+const mb = (n?: number) => (n ? `${(n / 1048576).toFixed(1)} MB` : "");
+
+/** The country database: what is loaded, where the next one comes
+ *  from, and what a given address resolves to.
+ *
+ *  Three questions that were previously answered by one word. "In
+ *  use" sat against both the configured source and the stored file,
+ *  and on a real fleet they disagreed — set to MaxMind, serving a
+ *  CrowdSec copy fetched months earlier. The licence key itself now
+ *  lives under Settings, because entering a credential is not the
+ *  same job as choosing which database to serve.
+ */
+export function GeoIPScreen({ onChanged }: { onChanged: () => void }) {
+  const ask = useAsk();
+  const [g, setG] = useState<Loaded | null>(null);
+  const [p, setP] = useState<Providers | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [working, setWorking] = useState<string | null>(null);
+  const [result, setResult] = useState<any | null>(null);
+  const file = useRef<HTMLInputElement | null>(null);
+
+  const load = () => {
+    get<Loaded>("/geoip").then(setG).catch(() => setG({ present: false }));
+    get<Providers>("/geoip/providers").then(setP).catch(() => setP(null));
+  };
+  useEffect(load, []);
+
+  const fetchFrom = async (provider: string) => {
+    setWorking(provider); setResult(null);
+    try {
+      // Selecting and fetching are one intention. Doing them
+      // separately left the chosen row describing a copy nobody had
+      // asked for yet.
+      await put("/geoip/provider", { provider });
+      await post("/geoip/refresh", {});
+      setResult({ ok: true, from: provider });
+      notify("ok", "Fetched.");
+      load(); onChanged();
+    } catch (e: any) {
+      setResult({ ok: false, error: e.message });
+      // The source is still selected, so a retry does not need the
+      // choice making again.
+      load();
+    } finally { setWorking(null); }
+  };
+
+
+  const upload = async (f: File) => {
+    setBusy(true);
+    try {
+      const r = await fetch(`/api/v1/geoip?filename=${encodeURIComponent(f.name)}`, {
+        method: "POST", credentials: "same-origin", body: f,
+      });
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `HTTP ${r.status}`);
+      notify("ok", "Stored."); load(); onChanged();
+    } catch (e: any) { notify("err", e.message); } finally { setBusy(false); }
+  };
+
+  if (!g || !p) return <Loading rows={3} />;
+  const db = g.database;
+  const stale = (g.age_days ?? 0) > 120;
+
+  return (<>
+    {/* First, because this is the question somebody opens this
+        screen to ask. Keeping a database current is maintenance,
+        and maintenance belongs under the thing it serves. */}
+    <Sec t="Check an IP address" n="which country it is in, and whether it is blocked right now" />
+    <Lookup ready={!!db} />
+
+    <input ref={file} type="file" accept=".mmdb" hidden
+      onChange={(e) => { const f = e.target.files?.[0]; if (f) upload(f); e.target.value = ""; }} />
+
+    <Sec t="Where to get it" />
+    <div className="card geocard geocard-rows">
+      <Source id="maxmind" name="Your own MaxMind account"
+        detail="Licence key under Settings"
+        current={p.current} loaded={db?.origin} busy={busy} working={working}
+        onFetch={fetchFrom} />
+      <Source id="crowdsec" name="The copy CrowdSec already keeps"
+        detail={`${p.crowdsec.name || "GeoLite2"} · ${mb(p.crowdsec.bytes)}`}
+        warn={p.crowdsec.stale ? `its data is ${p.crowdsec.age_days} days old` : undefined}
+        disabled={!p.crowdsec.available}
+        current={p.current} loaded={db?.origin} busy={busy} working={working}
+        onFetch={fetchFrom} />
+      <div className="tog srcrow">
+        <div style={{ minWidth: 0 }}>
+          <div className="tl">A file you upload{" "}
+            {db?.origin === "upload" && <span className="sbadge ok">loaded</span>}</div>
+          <div className="th">A MaxMind-format <span className="mono">.mmdb</span></div>
+        </div>
+        <button className="btn sm" disabled={busy} onClick={() => file.current?.click()}>
+          Choose a file
+        </button>
+      </div>
+    </div>
+    <Sec t="Loaded now" n="the database answering the check above" />
+    {!db ? (
+      <Empty title="No country database">
+        Country rules are stored but <b>not applied</b> until one is loaded, and the
+        attack map cannot place anything. Choose a source below.
+      </Empty>
+    ) : (
+      <div className="card geocard">
+        <div className="row" style={{ justifyContent: "space-between", alignItems: "baseline", gap: 12 }}>
+          <div style={{ minWidth: 0 }}>
+            <div className="dom">{db.filename}</div>
+            <div className="sub" style={{ marginTop: 3 }}>
+              from <b>{ORIGIN[db.origin || ""] || "an unknown source"}</b>
+            </div>
+          </div>
+          <span className={`sbadge ${stale ? "warn" : "ok"}`}>
+            {stale ? "stale" : "current"}
+          </span>
+        </div>
+        <div className="facts">
+          <div><span className="k">built</span><b className="v">{db.build_date || "unknown"}</b><span className="sub">{g.age_days != null ? `${g.age_days} days old` : ""}</span></div>
+          <div><span className="k">fetched</span><b className="v">{(db.uploaded_at || "").slice(0, 10)}</b><span className="sub">{(db.uploaded_at || "").slice(11, 16)}</span></div>
+          <div><span className="k">size</span><b className="v">{mb(db.size_bytes)}</b></div>
+        </div>
+        <div className="row" style={{ gap: 10, marginTop: 10 }}>
+          <button className="btn sm" disabled={busy} onClick={() => file.current?.click()}>
+            Replace with a file
+          </button>
+          <button className="btn sm danger" disabled={busy} onClick={async () => {
+            if (!await ask({ title: "Remove the country database?", danger: true,
+              confirm: "Remove it",
+              body: "Country rules stop being applied until another is loaded." })) return;
+            setBusy(true);
+            try { await del("/geoip"); notify("ok", "Removed."); load(); onChanged(); }
+            catch (e: any) { notify("err", e.message); } finally { setBusy(false); }
+          }}>Remove</button>
+        </div>
+      </div>
+    )}
+
+
+    <p className="note">{p.attribution}</p>
+  </>);
+}
+
+function Source({ id, name, detail, warn, disabled, current, loaded, busy, working, onFetch }: {
+  id: string; name: string; detail: string; warn?: string; disabled?: boolean;
+  current: string; loaded?: string; busy: boolean; working: string | null;
+  onFetch: (id: string) => void;
+}) {
+  // Two different facts, and the screen used to show only one of
+  // them under a word that meant both: which source the loaded file
+  // came from, and which one a fetch would use next.
+  const isLoaded = loaded === id;
+  const isNext = current === id;
+  const mine = working === id;
+  return (
+    <div className={`tog srcrow${isLoaded ? " chosen" : ""}`}>
+      <div style={{ minWidth: 0 }}>
+        <div className="tl">{name}{" "}
+          {isLoaded && <span className="sbadge ok">loaded</span>}
+          {isNext && !isLoaded && <span className="sbadge info">selected</span>}
+          {warn && <span className="sbadge warn">{warn}</span>}
+          {disabled && <span className="sbadge mute">not available here</span>}
+        </div>
+        <div className="th">{detail}</div>
+        {mine && <div className="prog" style={{ marginBottom: 0 }}><span /></div>}
+      </div>
+      <button className="btn sm"
+        disabled={busy || disabled || !!working}
+        onClick={() => onFetch(id)}>
+        {mine ? "Fetching…" : isLoaded ? "Fetch again" : "Fetch from here"}
+      </button>
+    </div>
+  );
+}
+
+/** What a given address resolves to, on the same database the rules
+ *  use — so a country rule can be checked before it is written
+ *  rather than after somebody is wrongly refused. */
+function Lookup({ ready }: { ready: boolean }) {
+  const [q, setQ] = useState("");
+  const [d, setD] = useState<any | null>(null);
+  const [busy, setBusy] = useState(false);
+  const run = async () => {
+    if (!q.trim()) return;
+    setBusy(true); setD(null);
+    try { setD(await get<any>(`/geoip/lookup?q=${encodeURIComponent(q.trim())}`)); }
+    catch (e: any) { setD({ error: e.message }); } finally { setBusy(false); }
+  };
+  const placed = (d?.results || []).filter((r: any) => r.lat != null);
+  const W = 1000, H = 500;
+  const px = (lon: number) => ((lon + 180) / 360) * W;
+  const py = (lat: number) => ((90 - lat) / 180) * H;
+
+  return (
+    <div className="card geocard">
+      <div className="row filterbar" style={{ gap: 10, marginBottom: 12 }}>
+        <label className="srch" style={{ flex: 1, maxWidth: 380 }}>
+          <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor"
+            strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <circle cx="7" cy="7" r="4.6" /><path d="M10.4 10.4 14 14" />
+          </svg>
+          <input value={q} onChange={(e) => setQ(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter") run(); }}
+            placeholder="An address, or a host name…" />
+        </label>
+        <button className="btn primary" disabled={busy || !q.trim()} onClick={run}>
+          {busy ? "Looking…" : "Look it up"}
+        </button>
+        {(d || q) && (
+          <button className="btn" disabled={busy}
+            onClick={() => { setQ(""); setD(null); }}>Clear</button>)}
+      </div>
+
+      {!ready && (
+        <p className="state">No database loaded — a lookup can resolve the name but not place it.</p>)}
+
+      {d?.error && <p className="state"><b>Failed.</b> {d.error}</p>}
+      {d && !d.error && d.resolved === false && <p className="state">{d.note}</p>}
+
+      {d?.results?.length > 0 && (<>
+        <div>
+          {d.results.map((r: any, i: number) => (
+            <div className="mixrow" key={i}>
+              <span className="nm mono">{r.address}</span>
+              {r.country
+                ? <span className="sub">{countryName(r.country)} ({r.country})</span>
+                : <span className="sub">{r.note}</span>}
+              {r.lat != null && (
+                <span className="num mono sub">{r.lat.toFixed(2)}, {r.lon.toFixed(2)}</span>)}
+            </div>))}
+        </div>
+        {placed.length > 0 ? (
+          <svg className="amap" viewBox={`0 0 ${W} ${H}`} style={{ marginTop: 12 }}
+            role="img" aria-label="Where the address is">
+            {Object.entries(WORLD).map(([cc, s]) => (
+              <path key={cc} d={s.d}
+                className={d.results.some((r: any) => r.country === cc) ? "c on blocked" : "c"} />))}
+            {placed.map((r: any, i: number) => (
+              <g className="arc blocked" key={i}>
+                <circle cx={px(r.lon)} cy={py(r.lat)} r={7} vectorEffect="non-scaling-stroke" />
+                <title>{r.address} — {countryName(r.country)}</title>
+              </g>))}
+          </svg>
+        ) : null}
+      </>)}
+    </div>
+  );
+}

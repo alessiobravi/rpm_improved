@@ -1,0 +1,12 @@
+-- Let an event carry the country it came from.
+--
+-- The map resolves every source address through the GeoIP database,
+-- which is right for real traffic and leaves a demonstration with two
+-- bad options: invent attacks from real routable addresses, which
+-- names somebody's actual network as an attacker in any published
+-- screenshot, or use the ranges reserved for documentation, which do
+-- not resolve and leave the map empty.
+--
+-- A stored country is preferred when present and the lookup is used
+-- otherwise, so nothing changes for real traffic.
+ALTER TABLE waf_event ADD COLUMN source_country TEXT;

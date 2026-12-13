@@ -1,0 +1,75 @@
+# Dependabot reports, it does not push.
+#
+# Every open-pull-requests-limit here is 0, which switches OFF version
+# update pull requests -- and with them the branches, since a branch is
+# how Dependabot opens one. This repository keeps a single branch, and
+# updates that arrive as branches nobody is told about are worse than
+# no automation: the last batch sat unmerged for a week, and the one
+# after that pushed a branch and opened no pull request at all, so the
+# upgrade was invisible until someone went looking.
+#
+# WHAT STILL WORKS: Dependabot alerts. Those come from the dependency
+# graph, not from this file, so vulnerabilities are still found and
+# still reported -- in Security -> Dependabot alerts, and by email.
+#
+# WHAT YOU GIVE UP: nothing applies a fix for you any more. An alert
+# names the CVE and the safe version; somebody has to make the bump,
+# verify it and push it to main. That is the trade that was chosen:
+# visible and manual over automatic and silent.
+#
+# The ecosystems, grouping and commit prefixes below are kept as they
+# were, so raising a limit back above 0 restores grouped pull requests
+# without having to work out this shape again.
+#
+# Dependabot watches the four places a version can come in.
+#
+# This project builds every image it ships from packages rather than
+# pulling somebody else's, so the dependencies that matter are spread
+# across Go modules, the interface's npm packages, the base images in
+# the Dockerfiles, and the actions that run in CI with a token.
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directory: /core
+    schedule: { interval: weekly }
+    open-pull-requests-limit: 0
+    commit-message: { prefix: "go" }
+    # One pull request a week for this ecosystem rather than one per
+    # package. Thirteen separate branches is how the last batch went
+    # unmerged for a week, with the esbuild security fix sitting in one
+    # of them looking exactly like the other twelve. Four reviewable
+    # PRs get cleared in a sitting; thirteen become a backlog.
+    #
+    # Security updates are NOT affected: Dependabot raises those on
+    # their own, immediately, outside this schedule -- which is what
+    # you want when the reason is a published vulnerability.
+    groups:
+      go: { patterns: ["*"] }
+
+  - package-ecosystem: npm
+    directory: /ui
+    schedule: { interval: weekly }
+    open-pull-requests-limit: 0
+    commit-message: { prefix: "ui" }
+    groups:
+      ui: { patterns: ["*"] }
+
+  # One entry per Dockerfile: Dependabot does not search for them.
+  - package-ecosystem: docker
+    directories: [/core, /proxy, /appsec, /db, /crowdsec]
+    schedule: { interval: weekly }
+    open-pull-requests-limit: 0
+    commit-message: { prefix: "image" }
+    groups:
+      images: { patterns: ["*"] }
+
+  # An action is code that runs with a token on every push. These are
+  # pinned by commit SHA, which Dependabot understands and updates,
+  # keeping the comment beside it in step.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+    open-pull-requests-limit: 0
+    commit-message: { prefix: "ci" }
+    groups:
+      actions: { patterns: ["*"] }

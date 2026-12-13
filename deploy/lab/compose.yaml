@@ -1,0 +1,154 @@
+# Phase 1 gate 3 — prove the architecture, not the product.
+#
+# Three containers: the open-appsec agent, our stock-nginx proxy with the
+# attachment we compiled, and a trivial upstream. If a SQLi is blocked and a
+# clean request is not, ADR-006 holds end to end under plain docker compose.
+#
+#   docker compose -f compose.yaml up -d
+#   ./run-gate3.sh
+
+name: rpm-lab
+
+services:
+  appsec-agent:
+    image: rpm-agent:dev
+    container_name: rpm-lab-agent
+    restart: unless-stopped
+    ipc: shareable                      # nginx joins this IPC namespace
+    environment:
+      - autoPolicyLoad=true             # hot-reload local_policy.yaml
+      - registered_server=NGINX
+    volumes:
+      - ./appsec-config:/etc/cp/conf
+      - ./appsec-data:/etc/cp/data
+      - ./appsec-logs:/var/log/nano_agent
+      - ./appsec-localconfig:/ext/appsec
+    # The image's own CMD starts the fail-open watcher beside the
+    # agent. Overriding it with the bare binary silently dropped that,
+    # which left the inspection window at the attachment's shipped 50ms
+    # while every file here said 500 -- so the command is spelled out
+    # in full rather than replaced.
+    command: ["/bin/sh", "-c", "/usr/local/bin/set-fail-open & exec /usr/local/bin/event-shipper /cp-nano-agent"]
+
+  rpm-proxy:
+    image: rpm-proxy:dev                # built by proxy/Dockerfile, gate 1
+    container_name: rpm-lab-proxy
+    restart: unless-stopped
+    ipc: service:appsec-agent           # REQUIRED: shared memory with the agent
+    depends_on: [appsec-agent, rpm-lab-echo]
+    environment:
+      # ADR-011: the agent proves the WAF is enforcing before calling a reload
+      # healthy. The probe URL is loopback-inside-the-container only.
+      - RPM_AGENT_LISTEN=0.0.0.0:9443
+      # The reload agent delivers the bundle's rendered WAF policy here; the
+      # open-appsec agent watches the same directory.
+      - RPM_APPSEC_POLICY_DIR=/ext/appsec
+    ports:
+      # Bound to loopback on the host: reachable over an SSH tunnel, not from
+      # the internet. Docker publishes through DOCKER-USER/FORWARD and bypasses
+      # ufw's INPUT rules entirely, so "ufw is active" does not protect a
+      # published port -- measured on this host.
+      - "8080:80"
+      - "127.0.0.1:9443:9443"
+      # Loopback only. The suite reaches TLS by resolving the public
+      # name here; nothing is exposed to the internet, which matters
+      # because Docker publishes through DOCKER-USER and bypasses ufw.
+      - "127.0.0.1:443:443"
+      - "127.0.0.1:80:80"
+    volumes:
+      # Alpine's nginx.conf includes http.d/ in the http context. conf.d/ is
+      # included elsewhere, where proxy_cache_path is illegal -- mounting there
+      # fails with "directive is not allowed here".
+      - rpm-lab-bundles:/var/lib/rpm
+      - ./nginx-conf:/etc/nginx/http.d:ro
+      - ./appsec-localconfig:/ext/appsec
+
+  rpm-db:
+    image: rpm-db:dev
+    container_name: rpm-lab-db
+    restart: unless-stopped
+    environment:
+      - POSTGRES_PASSWORD=${DB_PASSWORD:-labpw}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - rpm-lab-pgdata:/var/lib/postgresql/data
+
+  rpm-core:
+    image: rpm-core:dev
+    container_name: rpm-lab-core
+    restart: unless-stopped
+    depends_on:
+      rpm-db:
+        condition: service_healthy
+    environment:
+      # Attack events arrive here over syslog. Without these the
+      # listener never starts, the feed stays empty and every attack
+      # screen quietly shows yesterday — which is how a compose file
+      # copied over the running one took the pipeline down.
+      # The refusal page's "ask us to look at this" button, and the
+      # unauthenticated form it leads to. Off by default everywhere,
+      # because it publishes a page to the whole internet.
+      - RPM_UNBLOCK_FORM=true
+      - RPM_UNBLOCK_URL=https://rpm.example.net/unblock
+      - RPM_EVENTS_LISTEN=:1514
+      - RPM_EVENTS_TARGET=rpm-core:1514
+      # Scheduled backups refuse to run without this, which is the point:
+      # an unencrypted dump of this database is every certificate key.
+      - RPM_BACKUP_PASSPHRASE=${BACKUP_PASSPHRASE:-lab-backup-passphrase}
+      # Sealing key, from deploy/lab/.env.
+      #
+      # Spelled out here because leaving it to the ambient environment
+      # meant a container could come up without it: sealing then
+      # switches off, and rows written earlier cannot be read back --
+      # which presents as "certificate N is stored encrypted and could
+      # not be decrypted" on the next apply.
+      - DATA_ENCRYPTION_KEY=${DATA_ENCRYPTION_KEY:?set DATA_ENCRYPTION_KEY in deploy/lab/.env}
+      # CrowdSec, so the panel can read decisions and ban from here.
+      # These were only ever set on the running container by hand, which
+      # meant recreating it silently lost them and every CrowdSec screen
+      # answered 501.
+      - RPM_CROWDSEC_ENABLED=true
+      - RPM_CROWDSEC_LAPI_URL=http://crowdsec:8080
+      # CrowdSec AppSec, in band. Without these two the proxy_host
+      # template renders no inspection locations at all, so an
+      # appsec-enabled host silently goes uninspected -- which is how a
+      # lab came to pass its suite while this was switched off.
+      - APPSEC_ENABLED=true
+      - APPSEC_BOUNCER_KEY=${APPSEC_BOUNCER_KEY:?set APPSEC_BOUNCER_KEY in deploy/lab/.env — cscli bouncers add}
+      - RPM_CROWDSEC_BOUNCER_KEY=${RPM_CROWDSEC_BOUNCER_KEY:?set RPM_CROWDSEC_BOUNCER_KEY in deploy/lab/.env}
+      - RPM_CROWDSEC_MACHINE=rpm-core
+      - RPM_CROWDSEC_PASSWORD=${RPM_CROWDSEC_PASSWORD:?set RPM_CROWDSEC_PASSWORD in deploy/lab/.env}
+      - RPM_DB_DSN=postgres://rpm:${DB_PASSWORD:-labpw}@rpm-db:5432/rpm?sslmode=disable
+      - RPM_LISTEN=:8081
+    ports:
+      # Published wide, but reachable only from the operator address:
+      # a DOCKER-USER rule drops everything else. ufw alone would NOT
+      # do this -- Docker publishes through its own chain, which ufw
+      # never sees -- so the restriction lives there on purpose.
+      #
+      # It is still plain HTTP. Put it behind the proxy with a
+      # certificate, or reach it over an SSH tunnel, before widening
+      # that source address.
+      - "8090:8081"
+    # The agent is published on the host loopback; reach it the same way core
+    # would reach any node.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+    volumes:
+      - rpm-lab-backups:/var/lib/rpm-backups
+      # The country database CrowdSec already keeps, read-only.
+      - cs-data:/crowdsec-data:ro
+  rpm-lab-echo:
+    image: rpm-lab-echo:dev
+    container_name: rpm-lab-echo
+    restart: unless-stopped
+
+volumes:
+  rpm-lab-backups: {}
+  cs-data:
+    external: true
+    name: rpm-lab_cs-data
+  rpm-lab-pgdata: {}
+  rpm-lab-bundles: {}

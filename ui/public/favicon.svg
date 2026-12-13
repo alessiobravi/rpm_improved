@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">
+<style>
+.top{fill:#16304D}.mid{fill:#0E7C7B}
+@media(prefers-color-scheme:dark){.top{fill:#8FB4DC}.mid{fill:#2FB3AE}}
+</style>
+<path class="top" d="M24 4.5 44 13.5 24 22.5 4 13.5z"/>
+<path class="mid" d="M24 26.2 44 17.2v6.1L24 32.3 4 23.3v-6.1z"/>
+<path fill="#E0A23C" d="M24 36 44 27v6.1L24 42.1 4 33.1V27z"/>
+</svg>

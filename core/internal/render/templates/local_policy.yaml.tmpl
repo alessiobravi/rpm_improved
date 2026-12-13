@@ -1,0 +1,202 @@
+# Rendered by rpm-core for revision {{.Revision}}. Never hand-edited on the node.
+#
+# Schema is v1beta1 (no apiVersion key). v1beta2 parses successfully with agent
+# 1.1.36 under Docker and then never activates -- "Last policy update" stays
+# None, the handler sees zero transactions and every attack returns 200.
+# See ADR-010. The target schema is a property of the pinned agent version.
+policies:
+  default:
+    mode: {{ .Mode }}
+    practices:
+    - rpm-default-practice
+    triggers:
+    - rpm-default-log-trigger
+    custom-response: rpm-default-response
+{{- if .ExceptionNames }}
+    # Exceptions attach HERE, to the default policy, and nowhere else. A
+    # specific-rules entry accepts an `exceptions:` key and silently ignores
+    # it -- verified against the agent, which compiled an empty exception
+    # list until this reference moved here. Host scoping is therefore a
+    # hostName CONDITION on the exception itself, not a placement.
+    exceptions:
+{{- range .ExceptionNames }}
+    - {{ . }}
+{{- end }}
+{{- end }}
+{{- if .Rules }}
+  # Per-host rules. Without these every host on a node shares one mode -- the
+  # strictest any of them asks for -- so a host marked "detect only" would
+  # silently be blocking. Each rule names its own practice so confidence can
+  # differ per host too.
+  specific-rules:
+{{- range .Rules }}
+  - host: "{{ .Host }}"
+    mode: {{ .Mode }}
+    practices:
+    - {{ .Practice }}
+    triggers:
+    - rpm-default-log-trigger
+    custom-response: rpm-default-response
+{{- end }}
+{{- else }}
+  specific-rules: []
+{{- end }}
+
+practices:
+{{- range .Practices }}
+  - name: {{ .Name }}
+    web-attacks:
+      override-mode: {{ .Mode }}
+      minimum-confidence: {{ .MinConfidence }}
+      max-body-size-kb: 1000000
+      max-header-size-bytes: 102400
+      max-object-depth: 40
+      max-url-size-bytes: 32768
+      protections:
+        csrf-protection: inactive
+        error-disclosure: inactive
+        non-valid-http-methods: false
+        open-redirect: inactive
+    snort-signatures:
+      configmap: []
+      override-mode: inactive
+    openapi-schema-validation:
+      configmap: []
+      override-mode: inactive
+    anti-bot:
+      injected-URIs: []
+      validated-URIs: []
+      override-mode: inactive
+{{- end }}
+  - name: rpm-default-practice
+    web-attacks:
+      override-mode: {{ .OverrideMode }}
+      minimum-confidence: {{ .MinConfidence }}
+      max-body-size-kb: 1000000
+      max-header-size-bytes: 102400
+      max-object-depth: 40
+      max-url-size-bytes: 32768
+      protections:
+        csrf-protection: inactive
+        error-disclosure: inactive
+        non-valid-http-methods: false
+        open-redirect: inactive
+    snort-signatures:
+      configmap: []
+      override-mode: inactive
+    openapi-schema-validation:   # Premium Edition upstream
+      configmap: []
+      override-mode: inactive
+    anti-bot:                    # Premium Edition upstream
+      injected-URIs: []
+      validated-URIs: []
+      override-mode: inactive
+
+log-triggers:
+  - name: rpm-default-log-trigger
+    access-control-logging:
+      allow-events: false
+      drop-events: true
+    appsec-logging:
+      all-web-requests: false
+      detect-events: true
+      prevent-events: true
+    extended-logging:
+      http-headers: false
+      request-body: false
+      url-path: true
+      url-query: true
+    additional-suspicious-events-logging:
+      enabled: true
+      minimum-severity: {{ .MinConfidence }}
+      response-body: false
+    log-destination:
+      cloud: false
+      stdout:
+        format: json
+{{- if .SyslogAddress }}
+      # Events also go to the control plane, which is what makes an attack
+      # feed and "did this change help?" possible. stdout belongs to a
+      # different container from the agent, so it cannot be read from there.
+      syslog-service:
+        - address: {{ .SyslogHost }}
+          port: {{ .SyslogPort }}
+{{- end }}
+
+{{- if .ExceptionDefs }}
+
+# Exceptions. Each names its conditions; a request matching all of them takes
+# the stated action. Written here once and referenced by the rules above.
+exceptions:
+{{- range .ExceptionDefs }}
+  - name: {{ .Name }}
+    action: {{ .Action }}
+{{- if .Hosts }}
+    hostName:
+{{- range .Hosts }}
+    - {{ . | printf "%q" }}
+{{- end }}
+{{- end }}
+{{- if .URL }}
+    url:
+    - {{ .URL | printf "%q" }}
+{{- end }}
+{{- if .SourceIP }}
+    sourceIdentifier:
+    - {{ .SourceIP | printf "%q" }}
+{{- end }}
+{{- if .ParamName }}
+    paramName:
+    - {{ .ParamName | printf "%q" }}
+{{- end }}
+{{- if .ParamValue }}
+    paramValue:
+    - {{ .ParamValue | printf "%q" }}
+{{- end }}
+{{- if .Protection }}
+    protectionName:
+    - {{ .Protection | printf "%q" }}
+{{- end }}
+{{- end }}
+{{- end }}
+
+custom-responses:
+  - name: rpm-default-response
+    mode: response-code-only
+    http-response-code: 403
+
+
+# The attachment fails OPEN while it waits for a verdict. This schema
+# gives us no way to change how long -- but the handler's own
+# configuration file does, and the agent image sets it there. See
+# appsec/bin/set-fail-open.sh and RPM_WAF_FAIL_OPEN_MS. What follows
+# is why it cannot be done HERE.
+#
+# Measured on a two-core proxy: back-to-back, 9 of 30 attacks passed
+# uninspected; paced one per 300ms, 0 of 40 passed. Under load a share
+# of requests skip inspection entirely, and an attacker who can
+# generate load can raise their own odds. The values come from
+# /dev/shm/cp_nano_http_attachment_conf, which the agent writes:
+#
+#   "is_fail_open_mode_enabled": 1, "fail_open_timeout": 50
+#
+# The agent's own binaries name the settings that would change it --
+# agent.failOpenState.nginxModule and agent.failOpenTimeout.nginxModule
+# -- and `agentSettings` is a key its policy parser knows. Putting them
+# here does nothing: the block reaches /etc/cp/conf/local_policy.yaml
+# intact, no error is logged, and nothing reaches the compiled
+# policy.json. Verified again after restarting the agent.
+#
+# So this is v1beta1 accepting a key and ignoring it, exactly like the
+# v1beta2 trap above. Left out rather than left in: a setting that
+# silently does nothing is worse than no setting, because the next
+# person reads it and believes it.
+#
+# The conclusion drawn from that was too broad, and stood for months:
+# "no way to change it" was true of the policy and false of the
+# product. cp-nano-http-transaction-handler names the setting "Fail
+# Open timeout msec", and it is read from
+# /etc/cp/conf/cp-nano-http-transaction-handler-conf.json under
+# "HTTP manager". Writing it there moves fail_open_timeout in the
+# shared-memory block the attachment reads -- confirmed on a running
+# agent, 50 to 2000 and back.

@@ -1,0 +1,1601 @@
+<title>RPM Improved</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: sticky console bar, single 1120px column, full-bleed bands, diagrams on their own scroll rails */
+:root{
+  --bg:#070b11; --surface:#0d131b; --surface-2:#131b26; --surface-3:#192330;
+  --line:#1d2836; --line-strong:#2b3a4d;
+  --fg:#e8eef6; --fg-muted:#94a6ba; --fg-dim:#62748a;
+  --accent:#32dfc6; --accent-soft:rgba(50,223,198,.12); --accent-ink:#042019;
+  --violet:#9184ff; --violet-soft:rgba(145,132,255,.14);
+  --ok:#3fd98a; --warn:#ffb648; --crit:#ff6b7a; --info:#5aa9ff;
+  --ok-soft:rgba(63,217,138,.14); --warn-soft:rgba(255,182,72,.14); --crit-soft:rgba(255,107,122,.14); --info-soft:rgba(90,169,255,.14);
+  --shadow:0 1px 0 rgba(255,255,255,.03), 0 8px 28px rgba(0,0,0,.45);
+  --font-display:'Space Grotesk',ui-sans-serif,system-ui,sans-serif;
+  --font-body:'Inter',ui-sans-serif,system-ui,-apple-system,sans-serif;
+  --font-mono:'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,monospace;
+  color-scheme:dark;
+}
+@media (prefers-color-scheme:light){
+  :root:not([data-theme="dark"]){
+    --bg:#f5f8fb; --surface:#ffffff; --surface-2:#eef3f8; --surface-3:#e4ebf3;
+    --line:#dde5ee; --line-strong:#c3d0de;
+    --fg:#0c151f; --fg-muted:#4c5e73; --fg-dim:#6b7c90;
+    --accent:#0a9484; --accent-soft:rgba(10,148,132,.10); --accent-ink:#ffffff;
+    --violet:#5b47d6; --violet-soft:rgba(91,71,214,.10);
+    --ok:#12874c; --warn:#92610a; --crit:#c42b3c; --info:#1465c4;
+    --ok-soft:rgba(18,135,76,.10); --warn-soft:rgba(146,97,10,.10); --crit-soft:rgba(196,43,60,.10); --info-soft:rgba(20,101,196,.10);
+    --shadow:0 1px 2px rgba(16,32,52,.06), 0 8px 24px rgba(16,32,52,.08);
+    color-scheme:light;
+  }
+}
+:root[data-theme="light"]{
+  --bg:#f5f8fb; --surface:#ffffff; --surface-2:#eef3f8; --surface-3:#e4ebf3;
+  --line:#dde5ee; --line-strong:#c3d0de;
+  --fg:#0c151f; --fg-muted:#4c5e73; --fg-dim:#6b7c90;
+  --accent:#0a9484; --accent-soft:rgba(10,148,132,.10); --accent-ink:#ffffff;
+  --violet:#5b47d6; --violet-soft:rgba(91,71,214,.10);
+  --ok:#12874c; --warn:#92610a; --crit:#c42b3c; --info:#1465c4;
+  --ok-soft:rgba(18,135,76,.10); --warn-soft:rgba(146,97,10,.10); --crit-soft:rgba(196,43,60,.10); --info-soft:rgba(20,101,196,.10);
+  --shadow:0 1px 2px rgba(16,32,52,.06), 0 8px 24px rgba(16,32,52,.08);
+  color-scheme:light;
+}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font-family:var(--font-body);font-size:15.5px;line-height:1.62;-webkit-font-smoothing:antialiased}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:40;background:var(--surface)}
+.wrap{width:100%;max-width:1120px;margin-inline:auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.band{padding-block:clamp(36px,6vw,68px)}
+h1,h2,h3,h4{font-family:var(--font-display);text-wrap:balance;margin:0;line-height:1.2}
+h2{font-size:clamp(23px,3.4vw,31px);font-weight:600;letter-spacing:-.015em}
+h3{font-size:18.5px;font-weight:600;margin-top:30px}
+h4{font-size:15px;font-weight:600;margin-top:22px;color:var(--fg)}
+p{margin:.85em 0;max-width:72ch}
+a{color:var(--accent);text-decoration-thickness:1px;text-underline-offset:2px}
+ul,ol{margin:.7em 0;padding-left:1.15em;max-width:74ch}
+li{margin:.34em 0}
+strong{font-weight:600;color:var(--fg)}
+code{font-family:var(--font-mono);font-size:.86em;background:var(--surface-2);border:1px solid var(--line);border-radius:5px;padding:.08em .36em}
+
+/* console bar */
+.topbar{position:sticky;top:env(safe-area-inset-top,0px);z-index:30;background:color-mix(in srgb,var(--surface) 88%,transparent);backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
+.bar{display:flex;align-items:center;gap:14px;padding-block:10px;min-height:52px}
+.brand{display:flex;align-items:center;gap:9px;font-family:var(--font-display);font-weight:700;letter-spacing:-.02em;font-size:15.5px;white-space:nowrap}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 3px var(--accent-soft);flex:none}
+.navlinks{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none;min-width:0;margin-left:auto}
+.navlinks::-webkit-scrollbar{display:none}
+.navlinks a{font-size:12.5px;color:var(--fg-muted);text-decoration:none;padding:5px 9px;border-radius:7px;white-space:nowrap}
+.navlinks a:hover{background:var(--surface-2);color:var(--fg)}
+
+/* hero */
+.hero{background:
+   radial-gradient(900px 340px at 12% -10%,var(--accent-soft),transparent 60%),
+   radial-gradient(700px 320px at 88% 0%,var(--violet-soft),transparent 62%),
+   var(--bg);
+  border-bottom:1px solid var(--line)}
+.eyebrow{font-family:var(--font-mono);font-size:11.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--accent);margin:0 0 14px}
+.hero h1{font-size:clamp(34px,7vw,60px);font-weight:700;letter-spacing:-.035em}
+.hero .lede{font-size:clamp(16px,2.2vw,19px);color:var(--fg-muted);max-width:60ch;margin-top:14px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:24px}
+.chip{font-family:var(--font-mono);font-size:11.5px;padding:5px 10px;border-radius:999px;border:1px solid var(--line-strong);background:var(--surface);color:var(--fg-muted)}
+.chip.on{border-color:var(--accent);color:var(--accent);background:var(--accent-soft)}
+
+/* section heads */
+.shead{display:flex;align-items:baseline;gap:12px;margin-bottom:6px;flex-wrap:wrap}
+.snum{font-family:var(--font-mono);font-size:12px;color:var(--fg-dim);letter-spacing:.08em}
+section[id]{scroll-margin-top:84px}
+.rule{height:1px;background:var(--line);border:0;margin:0}
+
+/* cards + grids */
+.grid{display:grid;gap:14px}
+.g2{grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr))}
+.g3{grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr))}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:13px;padding:16px 17px;min-width:0}
+.card h4{margin-top:0}
+.card p{margin:.5em 0;font-size:14.3px}
+.card p:last-child{margin-bottom:0}
+.kicker{font-family:var(--font-mono);font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--fg-dim);display:block;margin-bottom:7px}
+
+/* callouts */
+.note{border-left:3px solid var(--accent);background:var(--accent-soft);border-radius:0 10px 10px 0;padding:13px 16px;margin:20px 0}
+.note.warn{border-left-color:var(--warn);background:var(--warn-soft)}
+.note.crit{border-left-color:var(--crit);background:var(--crit-soft)}
+.note p{margin:.35em 0;max-width:none;font-size:14.3px}
+.note .kicker{color:var(--fg-muted)}
+
+/* tables */
+.tw{overflow-x:auto;border:1px solid var(--line);border-radius:12px;margin:18px 0;background:var(--surface)}
+table{border-collapse:collapse;width:100%;font-size:13.8px;min-width:520px}
+th,td{text-align:left;padding:10px 13px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-family:var(--font-display);font-weight:600;font-size:12px;letter-spacing:.05em;text-transform:uppercase;color:var(--fg-dim);background:var(--surface-2);position:sticky;top:0}
+tr:last-child td{border-bottom:0}
+td code{font-size:12.4px}
+.num{font-variant-numeric:tabular-nums}
+
+/* code */
+pre.code{font-family:var(--font-mono);font-size:12.6px;line-height:1.62;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:14px 16px;overflow-x:auto;margin:16px 0}
+pre.code .c{color:var(--fg-dim)}
+pre.code .k{color:var(--accent)}
+pre.code .s{color:var(--violet)}
+
+/* mermaid rail */
+.diagram{border:1px solid var(--line);border-radius:13px;background:var(--surface);margin:20px 0;overflow:hidden}
+.diagram figcaption{font-family:var(--font-mono);font-size:11.5px;letter-spacing:.07em;text-transform:uppercase;color:var(--fg-dim);padding:11px 15px;border-bottom:1px solid var(--line);background:var(--surface-2)}
+.diagram .rail{overflow-x:auto;padding:16px 10px}
+pre.mermaid{margin:0;text-align:center;min-width:min-content}
+
+/* ---------- UI MOCKUPS ---------- */
+.mock{background:var(--surface-2);border:1px solid var(--line);border-radius:15px;padding:14px;margin:18px 0}
+.mocklabel{font-family:var(--font-mono);font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--fg-dim);margin-bottom:11px;display:flex;align-items:center;gap:8px}
+.mocklabel::before{content:"";width:22px;height:1px;background:var(--line-strong)}
+
+.hostcard{background:var(--surface);border:1px solid var(--line);border-radius:13px;padding:15px;box-shadow:var(--shadow)}
+.hostcard .top{display:flex;align-items:flex-start;gap:11px;flex-wrap:wrap}
+.hostcard .dom{font-family:var(--font-display);font-weight:600;font-size:16px;letter-spacing:-.01em;min-width:0;word-break:break-word}
+.hostcard .up{font-family:var(--font-mono);font-size:12.3px;color:var(--fg-muted);margin-top:2px}
+.pill{font-family:var(--font-mono);font-size:10.5px;font-weight:500;padding:3px 8px;border-radius:999px;white-space:nowrap;display:inline-flex;align-items:center;gap:5px;border:1px solid transparent}
+.pill.ok{background:var(--ok-soft);color:var(--ok);border-color:color-mix(in srgb,var(--ok) 35%,transparent)}
+.pill.warn{background:var(--warn-soft);color:var(--warn);border-color:color-mix(in srgb,var(--warn) 35%,transparent)}
+.pill.crit{background:var(--crit-soft);color:var(--crit);border-color:color-mix(in srgb,var(--crit) 35%,transparent)}
+.pill.info{background:var(--info-soft);color:var(--info);border-color:color-mix(in srgb,var(--info) 35%,transparent)}
+.pill.vio{background:var(--violet-soft);color:var(--violet);border-color:color-mix(in srgb,var(--violet) 35%,transparent)}
+.pill.mute{background:var(--surface-2);color:var(--fg-dim);border-color:var(--line)}
+.pillrow{display:flex;flex-wrap:wrap;gap:6px;margin-top:11px}
+.hostcard .sep{height:1px;background:var(--line);margin:13px -15px}
+
+/* switches */
+.switchrow{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:7px 0;min-width:0}
+.switchrow .lbl{font-size:13.6px;min-width:0}
+.switchrow .sub{font-size:11.8px;color:var(--fg-dim);font-family:var(--font-mono)}
+.sw{appearance:none;-webkit-appearance:none;flex:none;width:44px;height:26px;border-radius:999px;background:var(--surface-3);border:1px solid var(--line-strong);position:relative;cursor:pointer;transition:background .18s ease,border-color .18s ease}
+.sw::after{content:"";position:absolute;top:2px;left:2px;width:20px;height:20px;border-radius:50%;background:var(--fg-muted);transition:transform .18s cubic-bezier(.3,1.4,.5,1),background .18s ease}
+.sw:checked{background:var(--accent);border-color:var(--accent)}
+.sw:checked::after{transform:translateX(18px);background:var(--accent-ink)}
+.sw:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){.sw,.sw::after{transition:none}}
+
+/* segmented control */
+.seg{display:inline-flex;background:var(--surface-2);border:1px solid var(--line);border-radius:10px;padding:3px;gap:3px;flex-wrap:wrap}
+.seg button{font-family:var(--font-body);font-size:12.6px;font-weight:500;color:var(--fg-muted);background:transparent;border:0;border-radius:7px;padding:6px 12px;cursor:pointer;white-space:nowrap}
+.seg button[aria-pressed="true"]{background:var(--violet);color:#fff}
+.seg button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+
+/* stat tiles */
+.tiles{display:grid;gap:11px;grid-template-columns:repeat(auto-fit,minmax(min(100%,158px),1fr))}
+.tile{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:13px 14px;min-width:0}
+.tile .t{font-family:var(--font-mono);font-size:10.5px;letter-spacing:.09em;text-transform:uppercase;color:var(--fg-dim)}
+.tile .v{font-family:var(--font-display);font-size:25px;font-weight:600;letter-spacing:-.02em;margin-top:5px;font-variant-numeric:tabular-nums}
+.tile .d{font-size:11.6px;color:var(--fg-muted);margin-top:2px;font-variant-numeric:tabular-nums}
+.tile svg{display:block;margin-top:8px;width:100%;height:30px}
+
+/* meter */
+.meter{height:7px;border-radius:999px;background:var(--surface-3);overflow:hidden;margin-top:9px}
+.meter span{display:block;height:100%;border-radius:999px;background:var(--ok)}
+.meter.warn span{background:var(--warn)}
+.meter.crit span{background:var(--crit)}
+
+/* debug panel */
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:13px;overflow:hidden;box-shadow:var(--shadow)}
+.panel .head{display:flex;gap:3px;padding:7px 8px;background:var(--surface-2);border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none}
+.panel .head::-webkit-scrollbar{display:none}
+.panel .head button{font-family:var(--font-mono);font-size:11.6px;color:var(--fg-muted);background:transparent;border:0;border-radius:7px;padding:6px 11px;cursor:pointer;white-space:nowrap}
+.panel .head button[aria-selected="true"]{background:var(--surface);color:var(--accent);box-shadow:inset 0 0 0 1px var(--line)}
+.panel .head button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.panel .body{padding:13px 15px;font-family:var(--font-mono);font-size:12.2px;line-height:1.72;overflow-x:auto}
+.panel .body pre{margin:0;white-space:pre}
+.add{color:var(--ok)}.del{color:var(--crit)}.dim{color:var(--fg-dim)}.hl{color:var(--accent)}.vio{color:var(--violet)}.wn{color:var(--warn)}
+
+/* phone frame */
+.phone{width:290px;max-width:100%;border:1px solid var(--line-strong);border-radius:26px;background:var(--bg);padding:9px;box-shadow:var(--shadow);margin-inline:auto}
+.phone .screen{border:1px solid var(--line);border-radius:18px;overflow:hidden;background:var(--surface)}
+.phone .pbar{display:flex;align-items:center;justify-content:space-between;padding:9px 13px;border-bottom:1px solid var(--line);font-family:var(--font-display);font-weight:600;font-size:13.5px}
+.phone .plist{padding:10px;display:grid;gap:9px}
+.phone .prow{border:1px solid var(--line);border-radius:10px;padding:10px;background:var(--surface-2)}
+.phone .prow .d{font-size:12.8px;font-weight:600}
+.phone .prow .m{font-family:var(--font-mono);font-size:10.6px;color:var(--fg-dim);margin-top:2px}
+.phone .ptabs{display:flex;border-top:1px solid var(--line);background:var(--surface-2)}
+.phone .ptabs div{flex:1;text-align:center;padding:9px 2px 11px;font-family:var(--font-mono);font-size:9.4px;letter-spacing:.04em;color:var(--fg-dim)}
+.phone .ptabs div.sel{color:var(--accent);box-shadow:inset 0 2px 0 var(--accent)}
+
+/* decision rows */
+.drow{display:flex;align-items:center;gap:11px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface);flex-wrap:wrap}
+.drow .ip{font-family:var(--font-mono);font-size:13px;font-weight:500;min-width:0}
+.drow .meta{font-family:var(--font-mono);font-size:11.3px;color:var(--fg-dim)}
+.drow .spacer{flex:1;min-width:0}
+.btn{font-family:var(--font-body);font-size:12.3px;font-weight:500;padding:5px 11px;border-radius:8px;border:1px solid var(--line-strong);background:var(--surface-2);color:var(--fg);cursor:pointer;white-space:nowrap}
+.btn:hover{border-color:var(--accent);color:var(--accent)}
+.btn:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:600}
+
+.cols{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))}
+.lead{font-size:16.5px;color:var(--fg-muted);max-width:68ch}
+footer{border-top:1px solid var(--line);background:var(--surface);color:var(--fg-muted);font-size:13.3px}
+footer .wrap{padding-block:26px}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;font-size:13.4px;margin:12px 0}
+.kv dt{font-family:var(--font-mono);font-size:11.8px;color:var(--fg-dim);white-space:nowrap}
+.kv dd{margin:0}
+</style>
+
+<header class="topbar">
+  <div class="wrap bar">
+    <span class="brand"><span class="dot"></span>RPM Improved</span>
+    <nav class="navlinks">
+      <a href="#why">Why</a><a href="#decision">Decision</a><a href="#architecture">Architecture</a><a href="#request-path">Request path</a><a href="#rollout">Rollout</a><a href="#data-model">Data</a><a href="#tls">TLS</a><a href="#waf">WAF</a><a href="#crowdsec">CrowdSec</a><a href="#interface">Interface</a><a href="#reporting">Reporting</a><a href="#debug">Debug</a><a href="#asp">ASP</a><a href="#api">API</a><a href="#upgrades">Upgrades</a><a href="#roadmap">Roadmap</a>
+    </nav>
+  </div>
+</header>
+
+<main>
+
+<section class="hero band">
+  <div class="wrap">
+    <p class="eyebrow">Reverse Proxy Manager Improved · Technical blueprint</p>
+    <h1>Stock nginx, with a WAF that survives upgrades.</h1>
+    <p class="lede">A multi-container reverse proxy platform: official nginx at the edge, open-appsec and CrowdSec for defence, and a control plane that validates every change before it touches a live node.</p>
+    <div class="chips">
+      <span class="chip on">nginx — official, no rebuilt nginx</span>
+      <span class="chip on">open-appsec attachment</span>
+      <span class="chip on">CrowdSec L3 + L7 + in-band</span>
+      <span class="chip">Go control plane</span>
+      <span class="chip">PostgreSQL</span>
+      <span class="chip">React + TypeScript</span>
+      <span class="chip">Multi-node</span>
+      <span class="chip">Multi-tenant</span>
+    </div>
+  </div>
+</section>
+
+<section id="why" class="band">
+  <div class="wrap">
+    <div class="shead"><span class="snum">01</span><h2>Why this exists</h2></div>
+    <p class="lead">NginxProxyManager with open-appsec worked until NPM had to be upgraded. Moving to <code>jc21/nginx-proxy-manager:2.17.1</code> silently dropped the WAF, and there is no supported way to get it back.</p>
+
+    <div class="grid g3" style="margin-top:22px">
+      <div class="card">
+        <span class="kicker">Cause 1 · Version lock</span>
+        <p>The official open-appsec integration for NPM stops at <strong>v2.12.x</strong> and is pinned to the <strong>v1beta1</strong> policy schema when driven from the NPM web UI. No 2.17 attachment build exists.</p>
+      </div>
+      <div class="card">
+        <span class="kicker">Cause 2 · A rebuilt nginx</span>
+        <p>NPM's data plane is a rebuilt nginx, not stock nginx. Its base image is described by its own maintainers as "compiled Nginx (a rebuilt nginx)". Every security module must be compiled against <em>that</em> build.</p>
+      </div>
+      <div class="card">
+        <span class="kicker">Cause 3 · One container</span>
+        <p>Admin UI, API, certbot and nginx share one process space and one filesystem. The security data plane cannot be versioned, restarted or hardened on its own.</p>
+      </div>
+    </div>
+
+    <h3>What was verified before any of this was designed</h3>
+    <div class="tw">
+      <table>
+        <thead><tr><th style="width:42%">Finding</th><th>Consequence</th></tr></thead>
+        <tbody>
+          <tr>
+            <td><code>ghcr.io/openappsec/nginx-attachment</code> is built <strong>FROM the official nginx Alpine image</strong>. Its image config carries <code>LABEL maintainer=NGINX Docker Maintainers</code>, <code>NGINX_VERSION=1.30.4</code> from nginx.org apk packages, <code>NJS_VERSION=1.0.0</code> and <code>ACME_VERSION=0.4.1</code>, plus one injected line: <code>load_module /usr/lib/nginx/modules/ngx_cp_attachment_module.so;</code></td>
+            <td><strong>open-appsec on pure official nginx is already a solved problem.</strong> No a rebuilt nginx anywhere. This single fact is what makes the project viable — and njs ships in that image, which matters later.</td>
+          </tr>
+          <tr>
+            <td>The attachment is a standard nginx <strong>dynamic module</strong> under Apache-2.0, compiled against exact build flags via <code>nginx -V</code> and the published <code>nginx_version_configuration.sh</code>. nginx <strong>refuses to start</strong> if a module's embedded version does not match — <code>src/core/ngx_module.c</code> compares <code>module-&gt;version != nginx_version</code> and rejects.</td>
+            <td>We must build it ourselves, for every nginx patch release. That is not an escape hatch, it is the primary path — see section 15.</td>
+          </tr>
+          <tr>
+            <td>Agent and attachment communicate over <strong>shared-memory IPC</strong>: the agent runs <code>ipc: shareable</code>, nginx runs <code>ipc: service:appsec-agent</code>. Shared volumes: <code>/etc/cp/conf</code>, <code>/etc/cp/data</code>, <code>/var/log/nano_agent</code>, <code>/ext/appsec</code>.</td>
+            <td>Hard topology constraint: proxy and agent are one deployment unit on one host. A fleet replicates the pair; it never splits it.</td>
+          </tr>
+          <tr>
+            <td>open-appsec is actively maintained — release 1.1.36 (24 Aug 2026), 1.1.37 in candidate.</td>
+            <td>Safe dependency, provided we depend on the declarative local policy and not the hosted web UI.</td>
+          </tr>
+          <tr>
+            <td>CrowdSec's nginx remediation is <strong>Lua-only</strong>: <code>cs-nginx-bouncer</code> requires <code>libnginx-mod-http-lua</code>, and the alternative is the Lua bouncer. No njs bouncer exists.</td>
+            <td>The stock CrowdSec nginx bouncer cannot be used. Enforcement is rebuilt in three layers — see section 10.</td>
+          </tr>
+          <tr>
+            <td>nginx's native ACME module supports <strong>http-01 and tls-alpn-01 only</strong>. No dns-01, therefore no wildcards.</td>
+            <td>An external ACME client stays in the design for wildcard parity with NPM.</td>
+          </tr>
+          <tr>
+            <td><code>openappsec/nginx-attachment</code> and <code>openappsec/agent</code> are published as <strong>single-architecture manifests, amd64 only</strong>. No arm64.</td>
+            <td><strong>The stack is amd64-only.</strong> We could compile the attachment for arm64, but the agent it talks to over shared memory has no arm64 build. Development and deployment need an amd64 Linux host; an Apple Silicon machine cannot run this natively.</td>
+          </tr>
+          <tr>
+            <td>NginxProxyManager is <strong>MIT licensed</strong>.</td>
+            <td>Its templates and provider catalogue may be transplanted with attribution and a NOTICE file.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<hr class="rule">
+
+<section id="decision" class="band">
+  <div class="wrap">
+    <div class="shead"><span class="snum">02</span><h2>New repository, not a fork</h2></div>
+    <p class="lead">Forking NPM inherits precisely what this project exists to escape: a rebuilt nginx data plane, the single-container coupling, a Backbone.js and jQuery interface, and a permanent rebase burden against a project that is itself mid-rewrite toward v3.</p>
+
+    <div class="cols" style="margin-top:20px">
+      <div>
+        <h3 style="margin-top:0">What gets transplanted</h3>
+        <p>Starting from zero on the boring, battle-tested parts would be a different mistake. Four things are worth carrying across, with attribution and a NOTICE file:</p>
+        <ol>
+          <li><strong>nginx config templates.</strong> Proxy host, redirection host, 404 host, stream, dead host. They encode years of edge cases — websocket upgrade, HSTS, HTTP/2, the ACME challenge location, custom locations, the advanced-config escape hatch. Ported to the Go renderer, with the Lua removed.</li>
+          <li><strong>The DNS-01 provider catalogue.</strong> A curated provider list with per-provider credential field definitions, re-mapped from certbot plugin names to lego provider names.</li>
+          <li><strong>Schema concepts.</strong> The host types, the access-list model (basic auth plus IP allow and deny), the certificate record, the audit log.</li>
+          <li><strong>An importer for a live NPM database.</strong> Read an existing NPM SQLite or MySQL database and migrate it. This makes the cutover from a running 2.17.1 deployment safe, and it is the strongest adoption feature for anyone else in the same position.</li>
+        </ol>
+      </div>
+      <div>
+        <h3 style="margin-top:0">What gets rebuilt</h3>
+        <p>Everything else. The interface above all — NPM's is Backbone.js and jQuery, and there is nothing to salvage but UX patterns. More importantly, the interface is where the new product actually lives:</p>
+        <ul>
+          <li>WAF policy per host, with learning and tuning review</li>
+          <li>CrowdSec decisions, allowlists and remediation profiles</li>
+          <li>Config diff, validation and staged rollout across nodes</li>
+          <li>A debug console that explains why a request was blocked</li>
+          <li>Multi-tenancy, quotas and white-labelling for service providers</li>
+        </ul>
+        <p>None of that has a home in NPM's interface shape, and retrofitting it into Backbone would cost more than writing it.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<hr class="rule">
+
+<section id="architecture" class="band">
+  <div class="wrap">
+    <div class="shead"><span class="snum">03</span><h2>System architecture</h2></div>
+    <p class="lead">Three planes. The control plane owns state and renders configuration. The data plane serves traffic and never writes its own config. The security services sit beside the data plane, coupled to it only where the technology forces it.</p>
+
+    <figure class="diagram">
+      <figcaption>Container topology — one control plane, N proxy nodes</figcaption>
+      <div class="rail">
+<pre class="mermaid">
+flowchart TB
+    C["Client"]
+
+    subgraph CP["Control plane"]
+        UI["rpm-ui — React and TypeScript"]
+        CORE["rpm-core — Go API, renderer, ACME, policy generator"]
+        DB[("PostgreSQL")]
+    end
+
+    subgraph PN["Proxy node — replicated 1..N"]
+        RA["reload-agent — mTLS HTTP/2"]
+        NG["rpm-proxy — stock nginx, attachment, njs, proxy_cache"]
+        BO["rpm-bouncer — auth_request sidecar"]
+        AG["appsec-agent"]
+        FW["cs-firewall-bouncer — nftables"]
+    end
+
+    subgraph SS["Security services"]
+        CS["crowdsec LAPI and scenarios"]
+        AX["CrowdSec AppSec component"]
+        SY["smartsync and tuning"]
+    end
+
+    UP["Upstream applications"]
+
+    C -->|"80, 443 TCP, 443 UDP"| NG
+    NG -->|"proxy_pass"| UP
+    NG -->|"auth_request"| BO
+    NG -->|"shared memory IPC"| AG
+    NG -->|"njs ngx.fetch"| AX
+    NG -.->|"JSON access logs"| CS
+    BO -->|"decision stream"| CS
+    FW -->|"decision stream"| CS
+    AG --> SY
+    UI --> CORE
+    CORE --> DB
+    CORE -->|"bundle, validate, activate"| RA
+    RA -->|"nginx -t, reload"| NG
+    CORE -->|"local_policy.yaml"| AG
+    CORE -->|"bouncer API keys"| CS
+</pre>
+      </div>
+    </figure>
+
+    <div class="tw">
+      <table>
+        <thead><tr><th style="width:17%">Service</th><th style="width:21%">Role</th><th>Notes</th></tr></thead>
+        <tbody>
+          <tr><td><code>rpm-proxy</code></td><td>Data plane</td><td>Our image. Stock nginx plus the open-appsec attachment, njs and cache zones. Config mounted read-only from the bundle volume. No Docker socket, no write access to its own configuration.</td></tr>
+          <tr><td><code>reload-agent</code></td><td>Config receiver</td><td>Small Go binary in the proxy image. Accepts staged bundles over mTLS, runs <code>nginx -t</code> in a sandbox prefix, flips a symlink, reloads, health-probes, rolls back.</td></tr>
+          <tr><td><code>rpm-core</code></td><td>Control plane</td><td>Owns the database, renders config bundles, drives rollouts, runs ACME, generates WAF policy, manages bouncer keys, writes the audit log, handles authn and authz.</td></tr>
+          <tr><td><code>rpm-ui</code></td><td>Admin interface</td><td>React and TypeScript, built to static assets. Served by rpm-proxy on a management server block, or standalone.</td></tr>
+          <tr><td><code>appsec-agent</code></td><td>WAF engine</td><td><code>ghcr.io/openappsec/agent</code>, IPC-shared with rpm-proxy. Optional <code>smartsync</code>, <code>smartsync-shared-files</code>, <code>smartsync-tuning</code> and Postgres for local learning.</td></tr>
+          <tr><td><code>crowdsec</code></td><td>Detection and LAPI</td><td>Parses nginx logs from the shared volume with the <code>crowdsecurity/nginx</code> collection. Optionally hosts the AppSec component.</td></tr>
+          <tr><td><code>cs-firewall-bouncer</code></td><td>L3 enforcement</td><td>nftables or iptables. Needs <code>NET_ADMIN</code> and host network namespace, with a forward hook or the <code>DOCKER-USER</code> chain so published ports cannot bypass it.</td></tr>
+          <tr><td><code>rpm-bouncer</code></td><td>L7 enforcement</td><td>Our Go sidecar on <code>go-cs-bouncer</code> in stream mode, behind nginx <code>auth_request</code>. Ban pages, captcha flow, per-host remediation profiles.</td></tr>
+          <tr><td><code>rpm-db</code></td><td>State</td><td>PostgreSQL. Config, policy, certificates, revisions, audit, rolled-up metrics.</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="note">
+      <span class="kicker">Security posture</span>
+      <p>No component mounts the Docker socket. The control plane never runs nginx and never executes shell on a node — it speaks one narrow protocol to the reload agent. Three networks separate edge traffic, control traffic and management access, and private keys reach a node only over mTLS, never through the API.</p>
+    </div>
+  </div>
+</section>
+
+<hr class="rule">
+
+<section id="request-path" class="band">
+  <div class="wrap">
+    <div class="shead"><span class="snum">04</span><h2>What happens to a request</h2></div>
+    <p class="lead">Five defence layers, ordered cheapest first. A banned IP costs a dropped packet; a clean request costs one in-process verdict and a cache lookup.</p>
+
+    <figure class="diagram">
+      <figcaption>Request lifecycle — ordered by cost</figcaption>
+      <div class="rail">
+<pre class="mermaid">
+sequenceDiagram
+    autonumber
+    participant C as Client
+    participant F as nftables L3
+    participant N as nginx stock
+    participant B as rpm-bouncer L7
+    participant J as njs and AppSec
+    participant A as open-appsec
+    participant K as proxy_cache
+    participant U as Upstream
+    C->>F: TCP SYN
+    F-->>C: silently dropped if IP is banned
+    F->>N: TLS handshake, HTTP request
+    N->>B: auth_request subrequest, headers only
+    B-->>N: 200 allow, 401 captcha, or 403 ban
+    N->>J: njs access phase, body readable
+    J-->>N: allow or block, fail-open on timeout
+    N->>A: attachment hands transaction over shared memory
+    A-->>N: verdict in detect or prevent mode
+    N->>K: cache key lookup
+    K-->>N: HIT, served without touching upstream
+    N->>U: MISS, proxy_pass
+    U-->>N: response
+    N-->>C: response, stored per cache profile
+</pre>
+      </div>
+    </figure>
+
+    <div class="grid g2">
+      <div class="card">
+        <span class="kicker">Ordering rationale</span>
+        <p>L3 runs before the TLS handshake, so a banned address never costs a certificate operation. The L7 sidecar answers from an in-memory decision map over a unix socket, so the subrequest is a map lookup, not a network call. open-appsec runs last among the inspectors because it is the only one that needs the full parsed transaction.</p>
+      </div>
+      <div class="card">
+        <span class="kicker">Failure behaviour</span>
+          <p>Every inspection layer is designed to favour availability: if the bouncer
+          socket is gone, <code>auth_request</code> cannot answer and the request is
+          served. The attachment allows an <b>inspection window</b> for a verdict and
+          then serves the request too &mdash; 500&nbsp;ms by default, measured, and
+          tunable in <b>Settings &rarr; Inspection window</b> so the trade between
+          latency and coverage is yours to make.</p>
+        </div>
+    </div>
+
+    <h3>Correlation</h3>
+    <p>nginx generates <code>$request_id</code> for every request. It is injected into the access log, forwarded upstream as <code>X-Request-ID</code>, attached to bouncer lookups and to open-appsec events, and returned to the client on blocked responses. One identifier reconstructs the whole chain in the debug console — the difference between a support ticket that takes two minutes and one that takes an afternoon.</p>
+  </div>
+</section>
+
+<hr class="rule">
+
+<section id="rollout" class="band">
+  <div class="wrap">
+    <div class="shead"><span class="snum">05</span><h2>Config delivery and reload</h2></div>
+    <p class="lead">This is the heart of the system and the thing most capable of taking the edge down. NPM writes files and reloads in place, so a bad config can break the admin interface along with the proxy. The bundle protocol makes that structurally impossible.</p>
+
+    <ol>
+      <li><code>rpm-core</code> renders a <strong>complete, self-contained bundle</strong> — <code>nginx.conf</code>, <code>conf.d/</code>, snippets, certificate material, the open-appsec policy — into a versioned revision.</li>
+      <li>The bundle is shipped to the reload agent on <strong>every</strong> node over authenticated HTTP/2 with mTLS. Node identity is a client certificate issued by an internal CA that rpm-core owns.</li>
+      <li>Each agent runs <code>nginx -t</code> against the candidate in a sandboxed prefix and returns structured errors. <strong>Activation happens only if every node validated.</strong></li>
+      <li>Activation is serial with a <strong>drain</strong> and an <strong>activation</strong> between nodes: take the node out of rotation, flip the symlink, <code>nginx -s reload</code>, then poll a loopback-only probe location with a synthetic attack payload until it returns the configured block status, and only then return the node to rotation.</li>
+      <li>A node that fails its probe flips back to the previous revision and reloads again. One bad node never takes down the fleet.</li>
+    </ol>
+
+    <figure class="diagram">
+      <figcaption>Staged rollout — validate everywhere, then activate serially</figcaption>
+      <div class="rail">
+<pre class="mermaid">
+sequenceDiagram
+    autonumber
+    participant A as Admin
+    participant CORE as rpm-core
+    participant DB as PostgreSQL
+    participant N1 as reload-agent node 1
+    participant N2 as reload-agent node 2
+    A->>CORE: save change
+    CORE->>DB: persist, create revision N
+    CORE->>CORE: render bundle for revision N
+    par stage to all nodes
+        CORE->>N1: stage N over mTLS
+        CORE->>N2: stage N over mTLS
+    end
+    N1->>N1: nginx -t in sandbox prefix
+    N2->>N2: nginx -t in sandbox prefix
+    N1-->>CORE: valid
+    N2-->>CORE: invalid, duplicate server_name
+    Note over CORE: any failure aborts the rollout, nothing activates
+    CORE-->>A: structured error shown against the offending field
+    A->>CORE: fix and save
+    CORE->>N1: stage and activate N+1
+    N1->>N1: symlink flip, nginx -s reload, health probe
+    N1-->>CORE: healthy
+    CORE->>N2: activate N+1
+    N2-->>CORE: healthy
+    CORE->>DB: mark N+1 live on all nodes
+</pre>
+      </div>
+    </figure>
+
+    <h3>What this buys the product</h3>
+    <div class="grid g3">
+      <div class="card"><span class="kicker">Validate before apply</span><p>The UI shows real <code>nginx -t</code> output against the exact bundle that would go live, before anything changes.</p></div>
+      <div class="card"><span class="kicker">Diff and history</span><p>Every revision is stored and diffable. Who changed what, when, and what the rendered config looked like at the time.</p></div>
+      <div class="card"><span class="kicker">One-click rollback</span><p>Rolling back is activating an earlier revision. No reconstruction, no guesswork, no editing files on a box at 2am.</p></div>
+    </div>
+
+    <div class="note crit">
+      <span class="kicker">Measured in Phase 1 — why the gate checks enforcement, not liveness</span>
+      <p><code>nginx -s reload</code> opens a window in which <strong>attacks are proxied with 200</strong> while clean traffic is unaffected and nginx reports perfectly healthy. Two reloads, 200 attack requests each at 250 ms intervals:</p>
+      <pre class="code">reload A:  <span class="k">1/200</span> requests UNPROTECTED   gap at 611ms
+reload B: <span class="k">17/200</span> requests UNPROTECTED   gap from 273ms to 4852ms</pre>
+      <p>On reload, new workers log <code>Reconfiguring the local NGINX attachment state</code> and re-register with the agent while the old workers finish. Requests landing on a new worker before it has its configuration skip inspection. The gap varies per run, so a single probe usually misses it.</p>
+      <p>This matters because <strong>certificate renewal reloads</strong>. Unmitigated, the WAF would drop protection for seconds at a time, unattended, on ACME's schedule. Hence the drain, the synthetic-attack gate, and coalesced reloads. For single-node deployments the gap is real: the UI warns before an apply, and running two proxy containers behind a small TCP balancer on one host is the fix.</p>
+    </div>
+
+    <div class="note">
+      <span class="kicker">Why multi-node from day one</span>
+      <p>Retrofitting a network protocol onto a shared-volume design means rewriting the reload path, adding an internal CA, and re-testing every failure mode. Building it as mTLS HTTP/2 from the start costs a few days in Phase 2 and makes high availability a deployment choice rather than a rewrite.</p>
+    </div>
+  </div>
+</section>
+
+<hr class="rule">
+
+<section id="data-model" class="band">
+  <div class="wrap">
+    <div class="shead"><span class="snum">06</span><h2>Data model</h2></div>
+    <p class="lead">PostgreSQL only. Migrations, real concurrency, JSONB for policy documents, and an append-only audit trail. Everything is tenant-scoped from the first migration, because retrofitting multi-tenancy is a rewrite.</p>
+
+    <figure class="diagram">
+      <figcaption>Core entity relationships</figcaption>
+      <div class="rail">
+<pre class="mermaid">
+erDiagram
+    TENANT ||--o{ USER : "contains"
+    TENANT ||--o{ API_KEY : "issues"
+    TENANT ||--o{ PROXY_HOST : "owns"
+    TENANT ||--o{ CERTIFICATE : "owns"
+    TENANT ||--o{ CONFIG_REVISION : "produces"
+    USER ||--o{ AUDIT_LOG : "writes"
+    PROXY_HOST ||--o{ LOCATION : "has custom"
+    PROXY_HOST }o--|| UPSTREAM : "routes to"
+    UPSTREAM ||--o{ UPSTREAM_SERVER : "balances across"
+    PROXY_HOST }o--o| CERTIFICATE : "secured by"
+    PROXY_HOST }o--o| ACCESS_LIST : "gated by"
+    PROXY_HOST ||--|| WAF_POLICY : "protected by"
+    PROXY_HOST }o--o| CACHE_PROFILE : "cached by"
+    PROXY_HOST }o--o| RATE_LIMIT : "throttled by"
+    WAF_POLICY ||--o{ WAF_EXCEPTION : "tuned by"
+    WAF_POLICY ||--o{ WAF_CUSTOM_RULE : "extended by"
+    ACCESS_LIST ||--o{ ACL_CLIENT : "ip rules"
+    ACCESS_LIST ||--o{ ACL_USER : "basic auth"
+    CERTIFICATE }o--o| ACME_ACCOUNT : "issued via"
+    CERTIFICATE }o--o| DNS_CREDENTIAL : "validated by"
+    CONFIG_REVISION ||--o{ NODE_DEPLOYMENT : "rolled out as"
+    NODE ||--o{ NODE_DEPLOYMENT : "receives"
+    TENANT ||--o{ NODE : "operates"
+</pre>
+      </div>
+    </figure>
+
+    <h3>Key tables, beyond the obvious columns</h3>
+    <div class="tw">
+      <table>
+        <thead><tr><th style="width:21%">Table</th><th>Columns that carry the design</th></tr></thead>
+        <tbody>
+          <tr><td><code>proxy_host</code></td><td><code>domains text[]</code>, <code>upstream_id</code>, <code>scheme</code>, <code>http2</code>, <code>http3</code>, <code>force_ssl</code>, <code>hsts</code> and <code>hsts_subdomains</code> and <code>hsts_preload</code>, <code>websockets</code>, <code>block_exploits</code>, <code>client_max_body_size</code>, <code>real_ip_from inet[]</code>, <code>security_headers jsonb</code>, <code>mtls_ca_id</code>, <code>mtls_mode</code>, <code>maintenance_mode</code>, <code>advanced_config text</code></td></tr>
+          <tr><td><code>upstream</code></td><td><code>balance_method</code> (round-robin, least_conn, ip_hash, hash), <code>keepalive</code>, <code>max_fails</code>, <code>fail_timeout</code>, <code>sticky_cookie</code>. Passive health checks only — active probing is an nginx Plus feature and is not pretended otherwise.</td></tr>
+          <tr><td><code>certificate</code></td><td><code>source</code> (acme, manual, self_signed), <code>key_type</code> (ecdsa_p256, rsa2048, rsa4096), <code>domains text[]</code>, <code>not_before</code>, <code>not_after</code>, <code>serial</code>, <code>issuer</code>, <code>ari_window</code>, <code>must_staple</code>, <code>chain_pem</code>, <code>key_ref</code> (encrypted), <code>last_error</code></td></tr>
+          <tr><td><code>waf_policy</code></td><td><code>mode</code> (inactive, detect_learn, prevent_learn, prevent), <code>practices jsonb</code>, <code>min_confidence</code>, <code>trusted_sources</code>, <code>anti_bot</code>, <code>schema_validation_oas_id</code>, <code>triggers jsonb</code>, <code>appsec_enabled</code> (CrowdSec in-band, off by default)</td></tr>
+          <tr><td><code>config_revision</code></td><td><code>rev bigserial</code>, <code>rendered_hash</code>, <code>bundle_path</code>, <code>author_id</code>, <code>message</code>, <code>state</code> (draft, staged, live, rolled_back), <code>parent_rev</code>. Immutable once staged.</td></tr>
+          <tr><td><code>node_deployment</code></td><td><code>node_id</code>, <code>rev</code>, <code>validate_output text</code>, <code>activated_at</code>, <code>health</code>, <code>rollback_of</code>. The per-node truth of what is actually running.</td></tr>
+          <tr><td><code>audit_log</code></td><td><code>actor</code>, <code>actor_type</code> (user, api_key, system), <code>action</code>, <code>object_type</code>, <code>object_id</code>, <code>before jsonb</code>, <code>after jsonb</code>, <code>request_id</code>, <code>ip</code>. Append-only, exportable per tenant.</td></tr>
+          <tr><td><code>metric_rollup</code></td><td><code>bucket</code> (hour, day), <code>tenant_id</code>, <code>host_id</code>, <code>requests</code>, <code>bytes_in</code>, <code>bytes_out</code>, <code>status_2xx..5xx</code>, <code>cache_hit</code>, <code>cache_miss</code>, <code>p50_ms</code>, <code>p95_ms</code>, <code>p99_ms</code>, <code>waf_blocks jsonb</code>. Written by the log collector, retained on a schedule.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<hr class="rule">
+
+<section id="tls" class="band">
+  <div class="wrap">
+    <div class="shead"><span class="snum">07</span><h2>Certificate management</h2></div>
+    <p class="lead">Three sources of truth for a certificate — an ACME CA, a file someone uploads, or a generated self-signed pair for internal hosts — behind one lifecycle, one renewal scheduler and one deployment path.</p>
+
+    <h3>Issuance paths</h3>
+    <div class="grid g2">
+      <div class="card">
+        <span class="kicker">Let's Encrypt · HTTP-01</span>
+        <p>The default. nginx serves <code>/.well-known/acme-challenge/</code> on every node, proxied to rpm-core over the control network, so the token exists in exactly one place and any node can answer the CA. No shared challenge volume, no race between nodes.</p>
+        <p class="dim" style="font-size:13px;color:var(--fg-dim)">Works for single names and SANs. Cannot issue wildcards.</p>
+      </div>
+      <div class="card">
+        <span class="kicker">Let's Encrypt · DNS-01</span>
+        <p>Wildcards and names that are not publicly reachable. Driven by <strong>lego</strong> embedded in rpm-core, with its provider catalogue and per-provider credential fields. Configurable propagation wait, pre-flight authoritative-nameserver check, and <strong>CNAME delegation</strong> so a restricted zone can point <code>_acme-challenge</code> at a zone you do control.</p>
+      </div>
+      <div class="card">
+        <span class="kicker">Manual upload</span>
+        <p>Paste or upload certificate, private key and chain. On submit the server <strong>parses and verifies</strong> before accepting: key matches the certificate's public key, chain is ordered and complete, SANs cover the hosts it will be attached to, key size and signature algorithm are not weak, and the validity window is sane. Rejections name the exact problem.</p>
+      </div>
+      <div class="card">
+        <span class="kicker">Other CAs and self-signed</span>
+        <p>Any RFC 8555 CA — ZeroSSL, Buypass, Google Trust Services — including <strong>External Account Binding</strong> where the CA requires it. A built-in self-signed generator with a local CA covers internal hosts and lab work without polluting a public CA's rate limits.</p>
+      </div>
+    </div>
+
+    <h3>Lifecycle</h3>
+    <figure class="diagram">
+      <figcaption>Certificate state machine — same states for ACME and manual, different transitions</figcaption>
+      <div class="rail">
+<pre class="mermaid">
+stateDiagram-v2
+    [*] --> Requested
+    Requested --> Validating : order created, challenge published
+    Validating --> Issued : challenge satisfied
+    Validating --> Failed : challenge or CA error
+    Failed --> Validating : exponential backoff retry
+    Failed --> [*] : abandoned after max attempts
+    Requested --> Issued : manual upload accepted
+    Issued --> Deployed : included in bundle, nodes reloaded
+    Deployed --> RenewalDue : ARI window or 30 days remaining
+    RenewalDue --> Validating : renewal order
+    Deployed --> Expiring : 14 days, alerts escalate
+    Expiring --> Validating : forced renewal
+    Expiring --> Expired : renewal never succeeded
+    Expired --> Validating : recovery attempt
+    Deployed --> Revoked : operator revokes
+    Revoked --> [*]
+</pre>
+      </div>
+    </figure>
+
+    <h3>Renewal and deployment</h3>
+    <div class="tw">
+      <table>
+        <thead><tr><th style="width:24%">Concern</th><th>Behaviour</th></tr></thead>
+        <tbody>
+          <tr><td>Renewal trigger</td><td>Daily scheduler with jitter. Default at 30 days remaining, configurable per certificate. Where the CA publishes <strong>ACME Renewal Information</strong>, the CA-suggested window wins, so a mass revocation event reschedules renewals automatically instead of being discovered by an outage.</td></tr>
+          <tr><td>Failure handling</td><td>Exponential backoff with a cap, a bounded attempt count, and the full ACME transcript kept per attempt. A failing certificate raises an alert long before it affects traffic — it never fails silently, which is the usual way certificates break.</td></tr>
+          <tr><td>Dry run</td><td>"Test issuance" runs the whole flow against the CA's staging endpoint, including the DNS provider call, and reports what would happen. No rate limit consumed, no live certificate touched.</td></tr>
+          <tr><td>Deployment</td><td>A renewed certificate produces a new config revision and goes out through the normal staged rollout. There is no separate certificate-reload path to get wrong, and a bad certificate is caught by <code>nginx -t</code> like any other config error.</td></tr>
+          <tr><td>Key custody</td><td>Private keys are encrypted at rest with AES-GCM under a key from the environment or a KMS. Keys are never returned by the API after upload. They reach a node only inside a bundle over mTLS, and land on disk at mode 0600 in a dedicated volume.</td></tr>
+          <tr><td>Serving</td><td>OCSP stapling with prefetch, session ticket key rotation, TLS 1.2 and 1.3 with a modern cipher list, per-host minimum version override, and HTTP/3 where enabled. HSTS preload is offered with an explicit warning about what it commits you to.</td></tr>
+          <tr><td>Client certificates</td><td>Per host: upload a client CA, set <code>ssl_verify_client</code> to on or optional, choose verify depth, and pass subject DN, serial and verification result upstream as headers. Revocation by CRL upload.</td></tr>
+          <tr><td>Alerts</td><td>Escalating notifications at 21, 14, 7 and 1 days, plus immediate alerts on renewal failure, on a chain that stops validating, and on a certificate that disappears from a node.</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="mock">
+      <div class="mocklabel">Interface preview · certificate card</div>
+      <div class="grid g2">
+        <div class="hostcard">
+          <div class="top">
+            <div style="min-width:0;flex:1">
+              <div class="dom">*.example.com</div>
+              <div class="up">Let's Encrypt · DNS-01 · Cloudflare · ECDSA P-256</div>
+            </div>
+            <span class="pill ok">Deployed</span>
+          </div>
+          <div class="meter"><span style="width:63%"></span></div>
+          <div class="up" style="margin-top:7px">57 of 90 days remaining · renews 18 Dec 2026 · ARI window honoured</div>
+          <div class="pillrow">
+            <span class="pill mute">4 hosts</span><span class="pill mute">OCSP stapled</span><span class="pill info">Wildcard</span>
+          </div>
+          <div class="sep"></div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn">Renew now</button><button class="btn">Test issuance</button><button class="btn">Transcript</button>
+          </div>
+        </div>
+        <div class="hostcard">
+          <div class="top">
+            <div style="min-width:0;flex:1">
+              <div class="dom">legacy.internal.example</div>
+              <div class="up">Manual upload · RSA 2048 · uploaded 02 Mar 2026</div>
+            </div>
+            <span class="pill crit">Expiring</span>
+          </div>
+          <div class="meter crit"><span style="width:7%"></span></div>
+          <div class="up" style="margin-top:7px">6 days remaining · no automatic renewal · 1 host affected</div>
+          <div class="pillrow">
+            <span class="pill warn">Chain incomplete</span><span class="pill mute">No OCSP responder</span>
+          </div>
+          <div class="sep"></div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn primary">Replace</button><button class="btn">Convert to Let's Encrypt</button>
+          </div>
+        </div>
+      </div>
+      <p style="font-size:12.4px;color:var(--fg-dim);margin:12px 0 0;font-family:var(--font-mono)">Design mockup. Figures are illustrative, not measurements from a running system.</p>
+    </div>
+  </div>
+</section>
+
+<hr class="rule">
+
+<section id="waf" class="band">
+  <div class="wrap">
+    <div class="shead"><span class="snum">08</span><h2>open-appsec, driven from the database</h2></div>
+    <p class="lead">The interface edits rows. rpm-core renders those rows into the declarative local policy, the agent picks it up, and the attachment enforces it. No dependence on the hosted web UI, and no hand-edited YAML on a box.</p>
+
+    <figure class="diagram">
+      <figcaption>Policy generation and enforcement loop</figcaption>
+      <div class="rail">
+<pre class="mermaid">
+flowchart LR
+    UIW["UI — per-host WAF settings"] --> DBW[("waf_policy, exceptions, rules")]
+    DBW --> GEN["rpm-core policy generator"]
+    GEN --> YML["/ext/appsec/local_policy.yaml — v1beta1"]
+    YML --> AGT["appsec-agent — autoPolicyLoad"]
+    AGT --> CHK{"Last policy update not None?"}
+    CHK -->|"no"| ALARM["alarm — parsed but NOT enforcing"]
+    CHK -->|"yes"| SHM["shared memory IPC"]
+    SHM --> ATT["ngx_cp_attachment_module in nginx"]
+    ATT --> VER["allow, detect, or prevent"]
+    AGT --> TUN["smartsync tuning suggestions"]
+    TUN --> UIW
+</pre>
+      </div>
+    </figure>
+
+    <div class="cols">
+      <div>
+        <h3 style="margin-top:0">What the interface exposes</h3>
+        <ul>
+          <li><strong>Mode</strong> per host: inactive, detect-learn, prevent-learn, prevent. Global default with per-host override.</li>
+          <li><strong>Practices</strong>: web application protection (the ML engine) and custom Snort signatures. <strong>Anti-bot, OpenAPI schema validation, intrusion prevention and file security are annotated "requires Premium Edition"</strong> in open-appsec's own policy files — the UI gates them visibly rather than offering toggles that silently do nothing.</li>
+          <li><strong>Confidence threshold</strong> and <strong>trusted sources</strong> — how many distinct sources the engine must see before it trusts learned behaviour.</li>
+          <li><strong>Exceptions</strong>: match on source IP, URL, header, parameter or country; action accept, drop or skip. This is where false positives go to die.</li>
+          <li><strong>Triggers</strong>: what gets logged, extended logging on or off, whether geo data is attached.</li>
+        </ul>
+      </div>
+      <div>
+        <h3 style="margin-top:0">Learning and tuning</h3>
+        <p>The tuning service produces suggestions — "this parameter on this host looks like a false positive across 1,240 requests from 86 sources". The interface renders each as a card with <strong>Accept</strong> or <strong>Dismiss</strong>. Accepting materialises a real exception row, which regenerates the policy on the next revision. Dismissing records why, so the same suggestion does not come back next week.</p>
+        <p>Every policy screen has a <strong>Generated policy</strong> drawer showing the exact YAML the current settings produce. Power users see what the system is doing; nobody has to guess what a toggle maps to.</p>
+      </div>
+    </div>
+
+    <pre class="code"><span class="c"># rendered by rpm-core from waf_policy — never hand-edited on the node.</span>
+<span class="c"># Schema is v1beta1, not v1beta2: see the warning below. No apiVersion key.</span>
+<span class="k">policies</span>:
+  <span class="k">default</span>:
+    <span class="k">mode</span>: prevent
+    <span class="k">practices</span>: [<span class="s">webapp-default-practice</span>]
+    <span class="k">triggers</span>: [<span class="s">appsec-default-log-trigger</span>]
+    <span class="k">custom-response</span>: appsec-default-web-user-response
+  <span class="k">specific-rules</span>: []
+
+<span class="k">practices</span>:
+  - <span class="k">name</span>: webapp-default-practice
+    <span class="k">web-attacks</span>:
+      <span class="k">override-mode</span>: prevent
+      <span class="k">minimum-confidence</span>: medium
+      <span class="k">max-body-size-kb</span>: 1000000
+    <span class="k">snort-signatures</span>:
+      <span class="k">override-mode</span>: inactive
+    <span class="k">anti-bot</span>:              <span class="c"># Premium Edition — gated in the UI</span>
+      <span class="k">override-mode</span>: inactive
+    <span class="k">openapi-schema-validation</span>:  <span class="c"># Premium Edition — gated in the UI</span>
+      <span class="k">override-mode</span>: inactive
+
+<span class="k">custom-responses</span>:
+  - <span class="k">name</span>: appsec-default-web-user-response
+    <span class="k">mode</span>: response-code-only
+    <span class="k">http-response-code</span>: 403</pre>
+
+    <div class="note crit">
+      <span class="kicker">Measured in Phase 1, not assumed</span>
+      <p>This blueprint originally specified <strong>v1beta2</strong>. With agent <code>1.1.36</code> under Docker, a v1beta2 policy <strong>parses successfully and never activates</strong>: <code>cpnano -s</code> reports <code>Policy load status: Success</code> while <code>Last policy update</code> stays <code>None</code>, the transaction handler receives zero transactions, the debug log shows <code>assetId=''</code>, and <strong>all six test attacks returned 200</strong>. The identical v1beta1 policy applied immediately and blocked six of six.</p>
+      <p>Reproduced on upstream's own <code>ghcr.io/openappsec/nginx-attachment:1.1.36</code>, so this is not a defect in our self-built module — which is itself a useful result: our build is behaviourally identical to the vendor's.</p>
+      <p><strong>The lesson is bigger than the schema.</strong> The failure was silent and <em>successful</em> — green status, registered attachment, a WAF protecting nothing. Parsing a policy and enforcing a policy are different facts and must be reported as different facts. Every rollout asserts <code>Last policy update</code> is not <code>None</code>, and the interface shows "policy applied at &lt;timestamp&gt;" per node rather than inferring protection from a file existing.</p>
+    </div>
+
+    <div class="mock">
+      <div class="mocklabel">Interface preview · per-host WAF control</div>
+      <div class="hostcard" style="max-width:560px">
+        <div class="top">
+          <div style="min-width:0;flex:1">
+            <div class="dom">shop.example.com</div>
+            <div class="up">open-appsec · 3 exceptions · 2 suggestions pending</div>
+          </div>
+          <span class="pill vio">Prevent</span>
+        </div>
+        <div class="sep"></div>
+        <div class="kicker">Enforcement mode</div>
+        <div class="seg" data-seg role="group" aria-label="WAF enforcement mode">
+          <button type="button" aria-pressed="false">Inactive</button>
+          <button type="button" aria-pressed="false">Detect-learn</button>
+          <button type="button" aria-pressed="false">Prevent-learn</button>
+          <button type="button" aria-pressed="true">Prevent</button>
+        </div>
+        <div class="sep"></div>
+        <div class="switchrow"><span class="lbl">Anti-bot <span class="pill warn">Premium</span><br><span class="sub">requires an open-appsec Premium licence</span></span><input class="sw" type="checkbox" id="w-bot" disabled></div>
+        <div class="switchrow"><span class="lbl">API schema validation <span class="pill warn">Premium</span><br><span class="sub">requires an open-appsec Premium licence</span></span><input class="sw" type="checkbox" id="w-oas" disabled></div>
+        <div class="switchrow"><span class="lbl">Extended logging<br><span class="sub">full transaction on block</span></span><input class="sw" type="checkbox" id="w-log" checked></div>
+        <div class="switchrow"><span class="lbl">CrowdSec AppSec in-band<br><span class="sub">njs layer · off by default · fail-open</span></span><input class="sw" type="checkbox" id="w-appsec"></div>
+        <div class="sep"></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn">Generated policy</button><button class="btn">Review 2 suggestions</button></div>
+      </div>
+      <p style="font-size:12.4px;color:var(--fg-dim);margin:12px 0 0;font-family:var(--font-mono)">Design mockup — the switches work, nothing is saved.</p>
+    </div>
+
+    <div class="note warn">
+      <span class="kicker">Version discipline</span>
+      <p>Agent and attachment are pinned to the same release tag and upgraded together. The proxy image is <strong>not</strong> based on upstream's prebuilt attachment image — we compile the module ourselves against whichever nginx we ship, because nginx refuses to load a module built for a different patch version. Basing on their image would make our nginx patch cadence theirs, which is the trap that stranded the previous deployment. Section 15 has the mechanics.</p>
+    </div>
+  </div>
+</section>
+
+<hr class="rule">
+
+<section id="crowdsec" class="band">
+  <div class="wrap">
+    <div class="shead"><span class="snum">09</span><h2>CrowdSec without Lua</h2></div>
+    <p class="lead">What stock nginx costs us is CrowdSec's shipped integration code, not CrowdSec's capability. Detection is untouched. Enforcement is rebuilt in three layers.</p>
+
+    <figure class="diagram">
+      <figcaption>Detection is shared, enforcement is layered</figcaption>
+      <div class="rail">
+<pre class="mermaid">
+flowchart TB
+    LOG["nginx JSON access and error logs"] --> CSD["crowdsec — parsers, scenarios, collections"]
+    HUB["community blocklist and hub scenarios"] --> CSD
+    CSD --> DEC[("decisions in LAPI")]
+    DEC --> L3["cs-firewall-bouncer — nftables"]
+    DEC --> L7["rpm-bouncer — auth_request sidecar"]
+    DEC --> NJ["njs in-band handler"]
+    L3 --> R1["packet dropped before the TLS handshake"]
+    L7 --> R2["branded ban page or captcha challenge"]
+    NJ --> AXC["CrowdSec AppSec — body inspection, virtual patching"]
+    AXC --> R3["in-band verdict, fail-open on timeout"]
+</pre>
+      </div>
+    </figure>
+
+    <div class="tw">
+      <table>
+        <thead><tr><th style="width:19%">Layer</th><th style="width:26%">Mechanism</th><th>Recovers</th><th style="width:22%">Does not recover</th></tr></thead>
+        <tbody>
+          <tr>
+            <td><strong>L3</strong><br><span class="pill mute">Phase 5a</span></td>
+            <td><code>cs-firewall-bouncer</code>, nftables, <code>NET_ADMIN</code>, forward hook or <code>DOCKER-USER</code></td>
+            <td>IP bans and the community blocklist. Blocks <strong>before the TLS handshake</strong>, across <strong>every</strong> port including stream and TCP proxies. Zero per-request latency. Official component, nothing to maintain.</td>
+            <td>Captcha, branded pages, per-host policy</td>
+          </tr>
+          <tr>
+            <td><strong>L7</strong><br><span class="pill mute">Phase 5b</span></td>
+            <td>Our Go sidecar on <code>go-cs-bouncer</code> in stream mode, behind nginx <code>auth_request</code>, in-memory decision map over a unix socket</td>
+            <td>Captcha flows with cookie validation, branded ban pages per tenant, per-host remediation profiles, allowlists, decision lookups correlated by request id.</td>
+            <td><strong>Request bodies.</strong> <code>auth_request</code> subrequests carry headers only, so CrowdSec AppSec cannot be fed from here.</td>
+          </tr>
+          <tr>
+            <td><strong>In-band</strong><br><span class="pill mute">Phase 5c</span></td>
+            <td>njs — already present in the official image at version 1.0.0 — using <code>r.requestBuffer</code> and <code>ngx.fetch()</code></td>
+            <td>Full in-band inspection including bodies, which is what CrowdSec AppSec needs for virtual patching and CRS-style rules.</td>
+            <td>Nothing — but it is custom code in the request path.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="note crit">
+      <span class="kicker">Conditions on the in-band layer</span>
+      <p><strong>Off by default</strong>, enabled per host, never on the management server block. <strong>Fail-open</strong> — an njs exception or an AppSec timeout returns <code>NGX_DECLINED</code>, never a 500, because AppSec is a separate process that will be restarted and upgraded. <strong>Hard millisecond budget</strong> on every <code>ngx.fetch()</code>, with overruns logged and surfaced. <strong>Body size cap</strong> bounded by <code>client_max_body_size</code>, so large uploads bypass inspection by design rather than being buffered twice. And it ships only after open-appsec tuning is stable, so that when a request is blocked it is unambiguous which engine blocked it.</p>
+    </div>
+
+    <p>Two in-band WAFs is a real operational cost, accepted deliberately: open-appsec is machine-learning based with full body inspection and a learning loop, CrowdSec AppSec is signature-based virtual patching. They catch different things. The price is that <strong>every block must be attributed to its engine in the interface</strong>, with per-host enable and disable for each — without that, tuning false positives becomes guesswork.</p>
+
+    <div class="mock">
+      <div class="mocklabel">Interface preview · decisions</div>
+      <div style="display:grid;gap:8px">
+        <div class="drow">
+          <span class="pill crit">ban</span>
+          <span class="ip">45.148.10.87</span>
+          <span class="meta">http-probing · 4h 12m left · AS200651</span>
+          <span class="spacer"></span>
+          <span class="pill mute">L3 nftables</span>
+          <button class="btn">Unban</button>
+        </div>
+        <div class="drow">
+          <span class="pill warn">captcha</span>
+          <span class="ip">192.0.2.44</span>
+          <span class="meta">http-crawl-non_statics · 58m left · shop.example.com</span>
+          <span class="spacer"></span>
+          <span class="pill mute">L7 sidecar</span>
+          <button class="btn">Unban</button>
+        </div>
+        <div class="drow">
+          <span class="pill ok">allow</span>
+          <span class="ip">10.20.0.0/16</span>
+          <span class="meta">office range · permanent allowlist · added by alessio</span>
+          <span class="spacer"></span>
+          <span class="pill mute">all layers</span>
+          <button class="btn">Edit</button>
+        </div>
+      </div>
+      <p style="font-size:12.4px;color:var(--fg-dim);margin:12px 0 0;font-family:var(--font-mono)">Design mockup. Addresses are documentation ranges.</p>
+    </div>
+  </div>
+</section>
+
+<hr class="rule">
+
+<section id="interface" class="band">
+  <div class="wrap">
+    <div class="shead"><span class="snum">10</span><h2>The web interface</h2></div>
+    <p class="lead">Everything NginxProxyManager manages, plus everything the three security layers need, in an interface that works on a phone at 2am as well as on a desk.</p>
+
+    <h3>Navigation</h3>
+    <figure class="diagram">
+      <figcaption>Information architecture</figcaption>
+      <div class="rail">
+<pre class="mermaid">
+flowchart LR
+    R["RPM Improved"] --> D["Dashboard"]
+    R --> H["Hosts"]
+    R --> S["Security"]
+    R --> T["TLS"]
+    R --> F["Fleet"]
+    R --> O["Reports"]
+    R --> G["Debug"]
+    R --> A["Admin"]
+    H --> H1["Proxy hosts"]
+    H --> H2["Redirections"]
+    H --> H3["Streams — TCP and UDP"]
+    H --> H4["404 hosts"]
+    H --> H5["Upstreams and load balancing"]
+    H --> H6["Cache profiles"]
+    H --> H7["Rate limits"]
+    S --> S1["WAF policies"]
+    S --> S2["Tuning suggestions"]
+    S --> S3["CrowdSec decisions"]
+    S --> S4["Allowlists"]
+    S --> S5["Access lists"]
+    S --> S6["Security headers"]
+    T --> T1["Certificates"]
+    T --> T2["ACME accounts"]
+    T --> T3["DNS credentials"]
+    T --> T4["Client CAs — mTLS"]
+    F --> F1["Nodes and health"]
+    F --> F2["Revisions and diff"]
+    F --> F3["Rollout and rollback"]
+    A --> A1["Tenants"]
+    A --> A2["Users and roles"]
+    A --> A3["API keys"]
+    A --> A4["Notifications"]
+    A --> A5["Audit log"]
+    A --> A6["Branding"]
+</pre>
+      </div>
+    </figure>
+
+    <h3>Parity with NPM, and what is added</h3>
+    <div class="tw">
+      <table>
+        <thead><tr><th style="width:27%">Capability</th><th style="width:11%">In NPM</th><th>In RPM Improved</th></tr></thead>
+        <tbody>
+          <tr><td>Proxy hosts</td><td><span class="pill ok">yes</span></td><td>Plus HTTP/3, per-host body size, trusted proxy ranges for real client IP, security header presets, maintenance mode, custom error pages, mTLS client auth.</td></tr>
+          <tr><td>Redirection hosts</td><td><span class="pill ok">yes</span></td><td>Plus regex path rewrites with a live tester that shows the result before saving.</td></tr>
+          <tr><td>Streams, TCP and UDP</td><td><span class="pill ok">yes</span></td><td>Plus SNI-based routing and per-stream connection limits.</td></tr>
+          <tr><td>404 hosts</td><td><span class="pill ok">yes</span></td><td>Plus per-tenant branded templates.</td></tr>
+          <tr><td>Access lists</td><td><span class="pill ok">yes</span></td><td>Unchanged in concept: basic auth users plus allow and deny rules, satisfy any or all, pass auth upstream.</td></tr>
+          <tr><td>Certificates</td><td><span class="pill ok">yes</span></td><td>Plus ARI-aware renewal, EAB, CNAME delegation, staging dry runs, upload validation, OCSP stapling, chain inspector, expiry calendar.</td></tr>
+          <tr><td>Users and audit</td><td><span class="pill ok">yes</span></td><td>Plus roles, TOTP and WebAuthn, OIDC and SAML single sign-on, scoped API keys, per-tenant audit export.</td></tr>
+          <tr><td>Load balancing</td><td><span class="pill mute">no</span></td><td>Named upstreams, multiple backends, weights, round-robin, least connections, IP hash, sticky cookies, passive health via <code>max_fails</code>.</td></tr>
+          <tr><td>Caching</td><td><span class="pill warn">assets only</span></td><td>Cache profiles: micro-caching, stale-while-revalidate, stale-if-error, custom cache keys, per-path rules, bypass conditions, hit-ratio reporting, soft and hard purge.</td></tr>
+          <tr><td>Rate limiting</td><td><span class="pill mute">no</span></td><td><code>limit_req</code> and <code>limit_conn</code> zones as reusable profiles, per host or per location, with burst and nodelay.</td></tr>
+          <tr><td>WAF</td><td><span class="pill mute">no</span></td><td>open-appsec per host, exceptions, custom rules, learning and tuning review, generated-policy drawer.</td></tr>
+          <tr><td>IPS and reputation</td><td><span class="pill mute">no</span></td><td>CrowdSec decisions, alerts, scenarios, allowlists, bouncer registry, captcha configuration.</td></tr>
+          <tr><td>Config safety</td><td><span class="pill mute">no</span></td><td>Revision history, diff, validate before apply, staged multi-node rollout, one-click rollback.</td></tr>
+          <tr><td>Observability</td><td><span class="pill mute">no</span></td><td>Traffic, status mix, latency percentiles, cache ratio, WAF blocks by engine, top attacked hosts, bandwidth per tenant.</td></tr>
+          <tr><td>Config as code</td><td><span class="pill mute">no</span></td><td>Export the whole configuration as YAML, import it back, diff an import against live before applying.</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>Design language</h3>
+    <p>A console, not a document: scanned and operated rather than read. State is encoded in form as well as in number — a pill, a severity stripe, a meter — so whatever needs attention is visible without reading a single label. Semantic colour for good, warning and critical is kept separate from the accent, so an accent-coloured button never reads as a status.</p>
+
+    <div class="grid g3">
+      <div class="card"><span class="kicker">Cards over tables on mobile</span><p>The same record renders as a dense row on a wide screen and as a card on a narrow one. No horizontal scrolling through a table on a phone.</p></div>
+      <div class="card"><span class="kicker">Switches for booleans</span><p>Large hit targets, immediate optimistic feedback, and a clear pending state while the revision is staged and validated.</p></div>
+      <div class="card"><span class="kicker">Sheets, not modals</span><p>Editing opens a bottom sheet on mobile and a side drawer on desktop, so context behind it stays visible.</p></div>
+      <div class="card"><span class="kicker">Command palette</span><p>Jump to any host, certificate, node or decision, and run actions, from one keystroke.</p></div>
+      <div class="card"><span class="kicker">Live, not polled</span><p>Logs, node health, rollout progress and decisions stream over server-sent events. The rollout screen shows each node changing state as it happens.</p></div>
+      <div class="card"><span class="kicker">Honest empty states</span><p>Every empty list says what will appear and how to create the first one. Skeletons while loading, never a spinner over a blank page.</p></div>
+    </div>
+
+    <div class="mock">
+      <div class="mocklabel">Interface preview · proxy host card, desktop</div>
+      <div class="hostcard">
+        <div class="top">
+          <div style="min-width:0;flex:1">
+            <div class="dom">shop.example.com</div>
+            <div class="up">https://10.20.4.11:8443 · upstream "shop-blue" · 3 backends</div>
+          </div>
+          <span class="pill ok">Online</span>
+        </div>
+        <div class="pillrow">
+          <span class="pill info">HTTP/3</span>
+          <span class="pill vio">WAF prevent</span>
+          <span class="pill ok">Cert 57d</span>
+          <span class="pill mute">Cache 94%</span>
+          <span class="pill warn">12 blocks/h</span>
+        </div>
+        <div class="sep"></div>
+        <div class="grid g2" style="gap:2px 26px">
+          <div class="switchrow"><span class="lbl">Force SSL<br><span class="sub">301 from :80</span></span><input class="sw" type="checkbox" id="h-ssl" checked></div>
+          <div class="switchrow"><span class="lbl">HTTP/2<br><span class="sub">h2 on 443</span></span><input class="sw" type="checkbox" id="h-h2" checked></div>
+          <div class="switchrow"><span class="lbl">HTTP/3 and QUIC<br><span class="sub">udp 443 · alt-svc advertised</span></span><input class="sw" type="checkbox" id="h-h3" checked></div>
+          <div class="switchrow"><span class="lbl">WebSocket upgrade<br><span class="sub">connection upgrade headers</span></span><input class="sw" type="checkbox" id="h-ws" checked></div>
+          <div class="switchrow"><span class="lbl">HSTS<br><span class="sub">max-age 31536000 · subdomains</span></span><input class="sw" type="checkbox" id="h-hsts" checked></div>
+          <div class="switchrow"><span class="lbl">Block common exploits<br><span class="sub">legacy pattern set</span></span><input class="sw" type="checkbox" id="h-ex"></div>
+          <div class="switchrow"><span class="lbl">Micro-cache<br><span class="sub">1s · stale-while-revalidate 30s</span></span><input class="sw" type="checkbox" id="h-cache" checked></div>
+          <div class="switchrow"><span class="lbl">Maintenance mode<br><span class="sub">serve 503 page to everyone</span></span><input class="sw" type="checkbox" id="h-maint"></div>
+        </div>
+        <div class="sep"></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+          <button class="btn primary">Stage change</button>
+          <button class="btn">Preview config</button>
+          <button class="btn">Trace a request</button>
+          <span style="font-family:var(--font-mono);font-size:11.5px;color:var(--fg-dim);margin-left:auto">rev 1 842 · live on 2 of 2 nodes</span>
+        </div>
+      </div>
+      <p style="font-size:12.4px;color:var(--fg-dim);margin:12px 0 0;font-family:var(--font-mono)">Design mockup — switches are interactive, nothing is saved.</p>
+    </div>
+
+    <div class="mock">
+      <div class="mocklabel">Interface preview · phone</div>
+      <div class="phone">
+        <div class="screen">
+          <div class="pbar"><span>Hosts</span><span style="font-family:var(--font-mono);font-size:10.5px;color:var(--fg-dim)">14 online</span></div>
+          <div class="plist">
+            <div class="prow"><div class="d">shop.example.com</div><div class="m">prevent · cache 94% · 57d</div><div class="pillrow" style="margin-top:7px"><span class="pill ok">Online</span><span class="pill warn">12 blocks/h</span></div></div>
+            <div class="prow"><div class="d">api.example.com</div><div class="m">prevent-learn · 2 suggestions</div><div class="pillrow" style="margin-top:7px"><span class="pill ok">Online</span><span class="pill vio">Tuning</span></div></div>
+            <div class="prow"><div class="d">legacy.internal</div><div class="m">manual cert · 6d left</div><div class="pillrow" style="margin-top:7px"><span class="pill crit">Cert expiring</span></div></div>
+          </div>
+          <div class="ptabs"><div class="sel">HOSTS</div><div>TLS</div><div>SECURITY</div><div>FLEET</div><div>MORE</div></div>
+        </div>
+      </div>
+      <p style="font-size:12.4px;color:var(--fg-dim);margin:12px auto 0;font-family:var(--font-mono);text-align:center">Bottom tab bar, card list, severity visible without opening anything.</p>
+    </div>
+  </div>
+</section>
+
+<hr class="rule">
+
+<section id="reporting" class="band">
+  <div class="wrap">
+    <div class="shead"><span class="snum">11</span><h2>Reporting</h2></div>
+    <p class="lead">The product reports on itself without requiring a Prometheus and Grafana stack beside it — while still exposing metrics for one if you want it.</p>
+
+    <p>nginx writes JSON access logs to a shared volume. A collector goroutine in rpm-core tails them, computes hourly and daily rollups per tenant and per host, and writes them to <code>metric_rollup</code> with a retention policy. That makes reporting work out of the box, survives restarts, and costs one table. In parallel, rpm-core, the reload agent and nginx <code>stub_status</code> expose Prometheus endpoints, so a real time-series stack can be bolted on without changing anything.</p>
+
+    <div class="mock">
+      <div class="mocklabel">Interface preview · dashboard header</div>
+      <div class="tiles">
+        <div class="tile">
+          <div class="t">Requests / min</div><div class="v">18.4k</div><div class="d">+6.2% vs last hour</div>
+          <svg viewBox="0 0 120 30" preserveAspectRatio="none" aria-hidden="true" style="color:var(--accent)">
+            <path d="M0 22 L12 20 L24 23 L36 17 L48 19 L60 14 L72 16 L84 11 L96 13 L108 8 L120 6" fill="none" stroke="currentColor" stroke-width="1.6"/>
+            <circle cx="120" cy="6" r="2.4" fill="currentColor"/>
+          </svg>
+        </div>
+        <div class="tile">
+          <div class="t">Blocked 24h</div><div class="v">2 913</div><div class="d">1 844 L3 · 806 WAF · 263 L7</div>
+          <svg viewBox="0 0 120 30" preserveAspectRatio="none" aria-hidden="true" style="color:var(--crit)">
+            <path d="M0 26 L12 24 L24 25 L36 18 L48 21 L60 9 L72 13 L84 7 L96 12 L108 10 L120 14" fill="none" stroke="currentColor" stroke-width="1.6"/>
+            <circle cx="120" cy="14" r="2.4" fill="currentColor"/>
+          </svg>
+        </div>
+        <div class="tile">
+          <div class="t">Cache hit ratio</div><div class="v">94.1%</div><div class="d">origin load −17%</div>
+          <div class="meter"><span style="width:94%"></span></div>
+        </div>
+        <div class="tile">
+          <div class="t">p95 latency</div><div class="v">41<span style="font-size:15px;color:var(--fg-muted)"> ms</span></div><div class="d">p50 9 ms · p99 184 ms</div>
+          <svg viewBox="0 0 120 30" preserveAspectRatio="none" aria-hidden="true" style="color:var(--info)">
+            <path d="M0 14 L12 15 L24 12 L36 16 L48 13 L60 18 L72 12 L84 14 L96 11 L108 15 L120 12" fill="none" stroke="currentColor" stroke-width="1.6"/>
+            <circle cx="120" cy="12" r="2.4" fill="currentColor"/>
+          </svg>
+        </div>
+        <div class="tile">
+          <div class="t">Certs expiring</div><div class="v">2</div><div class="d">1 critical · 1 within 21d</div>
+          <div class="meter crit"><span style="width:18%"></span></div>
+        </div>
+        <div class="tile">
+          <div class="t">Fleet</div><div class="v">2 / 2</div><div class="d">rev 1 842 · both healthy</div>
+          <div class="meter"><span style="width:100%"></span></div>
+        </div>
+      </div>
+      <p style="font-size:12.4px;color:var(--fg-dim);margin:12px 0 0;font-family:var(--font-mono)">Design mockup. Figures are illustrative.</p>
+    </div>
+
+    <h3>Panels</h3>
+    <div class="tw">
+      <table>
+        <thead><tr><th style="width:26%">Panel</th><th>Shows</th></tr></thead>
+        <tbody>
+          <tr><td>Traffic</td><td>Requests and bandwidth over time, split by host or tenant, with status-class mix stacked beneath.</td></tr>
+          <tr><td>Latency</td><td>p50, p95 and p99 from <code>$request_time</code> and <code>$upstream_response_time</code> side by side, so proxy overhead is distinguishable from a slow backend.</td></tr>
+          <tr><td>Cache</td><td>Hit ratio over time, bytes served from cache, top misses by path, and the origin load avoided.</td></tr>
+          <tr><td>Security</td><td>Blocks by engine — nftables, L7 sidecar, open-appsec, CrowdSec AppSec — top attacked hosts, top source ASNs and countries, and the attack-type mix.</td></tr>
+          <tr><td>Certificates</td><td>An expiry calendar across the whole estate, with renewal outcomes and failure history.</td></tr>
+          <tr><td>Fleet</td><td>Per-node health, current revision, reload history, validation failures, time since last successful rollout.</td></tr>
+          <tr><td>Usage</td><td>Per-tenant requests, bandwidth, host count and certificate count — the numbers a service provider bills on. Exportable as CSV or pushed to a webhook.</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>Reports can be scheduled per tenant and delivered by email or webhook, which for a service provider turns the platform into something clients see output from rather than something they only hear about when it breaks.</p>
+  </div>
+</section>
+
+<hr class="rule">
+
+<section id="debug" class="band">
+  <div class="wrap">
+    <div class="shead"><span class="snum">12</span><h2>Debug console</h2></div>
+    <p class="lead">The single feature most likely to pay for itself. When a customer says "your proxy is blocking me", the answer should take thirty seconds and come from the interface, not from an SSH session.</p>
+
+    <div class="mock">
+      <div class="mocklabel">Interface preview · debug console</div>
+      <div class="panel">
+        <div class="head" role="tablist" data-tabs>
+          <button type="button" role="tab" aria-selected="true" data-tab="t-diff">config diff</button>
+          <button type="button" role="tab" aria-selected="false" data-tab="t-val">nginx -t</button>
+          <button type="button" role="tab" aria-selected="false" data-tab="t-trace">request trace</button>
+          <button type="button" role="tab" aria-selected="false" data-tab="t-acme">acme transcript</button>
+          <button type="button" role="tab" aria-selected="false" data-tab="t-tls">tls chain</button>
+        </div>
+        <div class="body">
+<pre id="t-diff"><span class="dim">--- rev 1841/conf.d/shop.example.com.conf</span>
+<span class="dim">+++ rev 1842/conf.d/shop.example.com.conf</span>
+<span class="hl">@@ -18,6 +18,9 @@</span>
+     listen 443 ssl;
+     http2 on;
+<span class="add">+    listen 443 quic reuseport;</span>
+<span class="add">+    http3 on;</span>
+<span class="add">+    add_header Alt-Svc 'h3=":443"; ma=86400' always;</span>
+<span class="hl">@@ -41,7 +44,7 @@</span>
+<span class="del">-    proxy_cache_valid 200 301 302 10m;</span>
+<span class="add">+    proxy_cache_valid 200 301 302 1s;</span>
+<span class="add">+    proxy_cache_background_update on;</span>
+<span class="add">+    proxy_cache_use_stale updating error timeout http_500 http_502;</span>
+
+<span class="dim">3 files changed · 1 host affected · 2 nodes will reload</span></pre>
+<pre id="t-val" hidden><span class="dim">$ nginx -t -p /var/lib/rpm/staging/1842 -c nginx.conf</span>
+nginx: the configuration file /var/lib/rpm/staging/1842/nginx.conf syntax is ok
+nginx: configuration file /var/lib/rpm/staging/1842/nginx.conf test is successful
+
+<span class="dim">node-1  </span><span class="add">valid</span><span class="dim">   182 ms</span>
+<span class="dim">node-2  </span><span class="add">valid</span><span class="dim">   171 ms</span>
+
+<span class="dim">ready to activate — serial, health-gated</span></pre>
+<pre id="t-trace" hidden><span class="dim">request_id</span> <span class="hl">8f2c1a94e7b3</span>  <span class="dim">2026-11-23 14:51:07.412Z</span>
+
+<span class="dim">L3  nftables      </span><span class="add">pass</span><span class="dim">     0.00 ms   no decision for 203.0.113.9</span>
+<span class="dim">L7  rpm-bouncer   </span><span class="add">allow</span><span class="dim">    0.11 ms   cache hit, 41 203 decisions loaded</span>
+<span class="dim">    njs + AppSec  </span><span class="dim">skipped   0.00 ms   disabled on this host</span>
+<span class="dim">    open-appsec   </span><span class="del">prevent</span><span class="dim">  2.84 ms   </span><span class="wn">sqli, confidence high</span>
+<span class="dim">                            param "q" in POST /search</span>
+<span class="dim">                            payload: ' UNION SELECT NULL,version()--</span>
+<span class="dim">    proxy_cache   </span><span class="dim">n/a      —         request never reached cache</span>
+<span class="dim">    upstream      </span><span class="dim">n/a      —         request never reached upstream</span>
+
+<span class="dim">response</span> <span class="del">403</span> <span class="dim">· 3.02 ms total · blocked by</span> <span class="vio">open-appsec</span>
+<span class="dim">suggested action: if legitimate, add exception scoped to this param and source</span></pre>
+<pre id="t-acme" hidden><span class="dim">order</span>  https://acme-v02.api.letsencrypt.org/acme/order/1882../2714..
+<span class="dim">ident</span>  *.example.com
+<span class="dim">chall</span>  dns-01 via cloudflare
+14:02:11  <span class="add">+</span> TXT _acme-challenge.example.com created
+14:02:11  <span class="dim">·</span> waiting for propagation, authoritative check
+14:02:49  <span class="add">+</span> all 2 authoritative nameservers answer with the token
+14:02:50  <span class="dim">·</span> challenge submitted to CA
+14:02:58  <span class="add">+</span> challenge valid
+14:03:02  <span class="add">+</span> certificate issued, serial 04:a1:9f:..:2c
+14:03:02  <span class="dim">·</span> ARI window reported by CA: 2026-12-18 to 2026-12-25
+14:03:03  <span class="add">+</span> TXT record cleaned up
+14:03:04  <span class="dim">·</span> revision 1843 created, rollout queued</pre>
+<pre id="t-tls" hidden><span class="dim">host</span> shop.example.com  <span class="dim">negotiated</span> TLSv1.3 / TLS_AES_128_GCM_SHA256
+
+<span class="add">0</span> CN=shop.example.com        <span class="dim">not after 2027-01-19 · 57d</span>
+<span class="add">1</span> CN=E6, O=Let's Encrypt     <span class="dim">intermediate, present</span>
+<span class="add">2</span> CN=ISRG Root X1            <span class="dim">trusted root</span>
+
+<span class="add">ok</span>   chain complete and correctly ordered
+<span class="add">ok</span>   SAN covers shop.example.com
+<span class="add">ok</span>   OCSP stapled, response age 41 min, next update 4h 12m
+<span class="add">ok</span>   key ECDSA P-256 · signature ecdsa-with-SHA384
+<span class="wn">warn</span> HSTS preload advertised but domain is not on the preload list</pre>
+        </div>
+      </div>
+      <p style="font-size:12.4px;color:var(--fg-dim);margin:12px 0 0;font-family:var(--font-mono)">Design mockup — the tabs work. Content is illustrative.</p>
+    </div>
+
+    <h3>What each tool does</h3>
+    <div class="tw">
+      <table>
+        <thead><tr><th style="width:22%">Tool</th><th>Purpose</th></tr></thead>
+        <tbody>
+          <tr><td>Config diff</td><td>Rendered bundle against what is live, per file, per node. Also diffs an imported YAML against live before applying it.</td></tr>
+          <tr><td>Validate</td><td>Real <code>nginx -t</code> output from each node against the staged bundle, with errors linked back to the field that produced them.</td></tr>
+          <tr><td>Request trace</td><td>Paste a request id, get the full decision chain with per-layer timings and the reason for the verdict. Works from the access log and the WAF event stream, so it covers requests that already happened.</td></tr>
+          <tr><td>ACME transcript</td><td>Every step of an issuance or renewal, including the DNS provider call, the propagation check and the CA's responses.</td></tr>
+          <tr><td>TLS inspector</td><td>Chain order and completeness, SAN coverage, negotiated protocol and cipher, OCSP staple freshness, key and signature algorithm.</td></tr>
+          <tr><td>Upstream probe</td><td>DNS resolution, TCP connect, TLS handshake and an HTTP HEAD from the node itself — so "it works from my laptop" stops being the end of the conversation.</td></tr>
+          <tr><td>Cache inspector</td><td>Compute the cache key for a URL, show whether it is currently stored, and purge it softly or hard.</td></tr>
+          <tr><td>Live log stream</td><td>Server-sent events with filters by host, status, layer and verdict. Filterable down to a single client IP while you are on the phone with them.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<hr class="rule">
+
+<section id="asp" class="band">
+  <div class="wrap">
+    <div class="shead"><span class="snum">13</span><h2>What a service provider needs</h2></div>
+    <p class="lead">Multi-tenancy is in the schema from the first migration. Everything below is a consequence of that choice rather than a later feature.</p>
+
+    <div class="grid g2">
+      <div class="card">
+        <span class="kicker">Tenancy and delegation</span>
+        <p>Tenants own hosts, certificates, policies and revisions. A delegated admin manages their own tenant and sees nothing else. Roles: owner, admin, operator, viewer, auditor. An operator can stage and apply; a viewer cannot; an auditor sees the audit log and nothing that would let them change anything.</p>
+      </div>
+      <div class="card">
+        <span class="kicker">Quotas and limits</span>
+        <p>Per-tenant caps on hosts, certificates, upstreams and bandwidth, enforced at the API, shown as meters in the interface, and surfaced before a limit is hit rather than after.</p>
+      </div>
+      <div class="card">
+        <span class="kicker">Identity</span>
+        <p>Local accounts with TOTP and WebAuthn, or OIDC and SAML single sign-on with group-to-role mapping. Admin access can be restricted to an IP allowlist, and session policy — lifetime, idle timeout, concurrent sessions — is configurable.</p>
+      </div>
+      <div class="card">
+        <span class="kicker">White-labelling</span>
+        <p>Per-tenant logo, palette and product name, a custom domain for the admin interface, and branded error, maintenance, ban and captcha pages. The pages a tenant's visitors see never say someone else's name.</p>
+      </div>
+      <div class="card">
+        <span class="kicker">Change control</span>
+        <p>Optional propose-review-apply: an operator stages a revision, a reviewer approves, and only then does it roll out. Combined with immutable revisions and the audit log, that is an answer to most of what an audit asks for.</p>
+      </div>
+      <div class="card">
+        <span class="kicker">Billing hooks</span>
+        <p>Usage per tenant — requests, bandwidth, hosts, certificates — exported on a schedule as CSV or pushed to a webhook. The platform does not try to be a billing system; it produces the numbers one needs.</p>
+      </div>
+      <div class="card">
+        <span class="kicker">Config as code</span>
+        <p>Export an entire tenant as YAML, keep it in git, import it into another installation. Imports diff against live before applying, so promoting staging to production is a reviewable change rather than a leap.</p>
+      </div>
+      <div class="card">
+        <span class="kicker">Backup and restore</span>
+        <p>A single command dumps database, certificates and bundles with keys re-wrapped under a passphrase. Restore brings an installation back on a fresh host, including fleet membership and the revision history.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<hr class="rule">
+
+<section id="api" class="band">
+  <div class="wrap">
+    <div class="shead"><span class="snum">14</span><h2>API</h2></div>
+    <p class="lead">The interface is a client of the public API, with no private endpoints. If a screen can do it, a script can do it, and the OpenAPI document is generated from the same handlers that serve it.</p>
+
+    <div class="tw">
+      <table>
+        <thead><tr><th style="width:38%">Endpoint</th><th>Purpose</th></tr></thead>
+        <tbody>
+          <tr><td><code>POST /api/v1/auth/token</code></td><td>Session or API-key exchange. Keys are scoped per tenant and per permission set.</td></tr>
+          <tr><td><code>GET|POST /api/v1/hosts/proxy</code></td><td>List and create proxy hosts. <code>PATCH</code> and <code>DELETE</code> on <code>/{id}</code>.</td></tr>
+          <tr><td><code>GET|POST /api/v1/hosts/redirect</code> · <code>/stream</code> · <code>/dead</code></td><td>The other host types, same shape.</td></tr>
+          <tr><td><code>GET|POST /api/v1/upstreams</code></td><td>Named upstreams and their backends.</td></tr>
+          <tr><td><code>GET|POST /api/v1/certificates</code></td><td>Issue, upload, list. <code>POST /{id}/renew</code>, <code>POST /{id}/test</code> for a staging dry run.</td></tr>
+          <tr><td><code>GET|POST /api/v1/acme/accounts</code> · <code>/dns-credentials</code></td><td>CA accounts with EAB, and encrypted DNS provider credentials.</td></tr>
+          <tr><td><code>GET|PUT /api/v1/waf/policies/{host_id}</code></td><td>Per-host WAF policy. <code>GET /{host_id}/rendered</code> returns the generated YAML.</td></tr>
+          <tr><td><code>GET /api/v1/waf/suggestions</code></td><td>Tuning suggestions. <code>POST /{id}/accept</code> materialises an exception.</td></tr>
+          <tr><td><code>GET /api/v1/crowdsec/decisions</code></td><td>Active decisions. <code>POST /ban</code>, <code>DELETE /{id}</code>, <code>POST /allowlist</code>.</td></tr>
+          <tr><td><code>POST /api/v1/revisions</code></td><td>Stage the current draft. <code>POST /{rev}/validate</code>, <code>POST /{rev}/activate</code>, <code>POST /{rev}/rollback</code>.</td></tr>
+          <tr><td><code>GET /api/v1/revisions/{rev}/diff</code></td><td>Rendered diff against live, per file.</td></tr>
+          <tr><td><code>GET /api/v1/nodes</code></td><td>Fleet membership, health, current revision, reload history.</td></tr>
+          <tr><td><code>GET /api/v1/debug/trace/{request_id}</code></td><td>Full decision chain for one request.</td></tr>
+          <tr><td><code>GET /api/v1/reports/usage</code></td><td>Per-tenant rollups for billing, CSV or JSON.</td></tr>
+          <tr><td><code>GET /api/v1/events</code></td><td>Server-sent event stream: logs, rollout progress, node health, decisions.</td></tr>
+          <tr><td><code>GET|POST /api/v1/export</code></td><td>Whole-tenant YAML export and import, with a dry-run diff.</td></tr>
+          <tr><td><code>GET /metrics</code></td><td>Prometheus exposition from rpm-core, the reload agent and nginx <code>stub_status</code>.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<hr class="rule">
+
+<section id="upgrades" class="band">
+  <div class="wrap">
+    <div class="shead"><span class="snum">15</span><h2>Upgrades and patching</h2></div>
+    <p class="lead">The requirement: when upstream ships a patch, you can pull and deploy it the same day. One constraint governs whether that is possible at all.</p>
+
+    <h3>The constraint</h3>
+    <p>nginx embeds its exact version into every dynamic module and refuses to start on a mismatch. From <code>src/core/ngx_module.c</code>, <code>ngx_add_module()</code>:</p>
+    <pre class="code"><span class="k">if</span> (module-&gt;version != nginx_version) {
+    <span class="s">"module \"%V\" version %ui instead of %ui"</span>   <span class="c">-&gt; NGX_ERROR</span>
+}
+<span class="k">if</span> (ngx_strcmp(module-&gt;signature, NGX_MODULE_SIGNATURE) != 0) {
+    <span class="s">"module \"%V\" is not binary compatible"</span>     <span class="c">-&gt; NGX_ERROR</span>
+}</pre>
+    <p><code>NGX_MODULE_V1</code> embeds <code>nginx_version</code> — the exact number, <code>1030004</code> for 1.30.4 — into every module struct. A module built for 1.30.4 <strong>will not load</strong> on 1.30.5. This is why nginx.org pins its own packages as <code>nginx-module-xslt=${NGINX_VERSION}-r${DYNPKG_RELEASE}</code>.</p>
+
+    <div class="note crit">
+      <span class="kicker">What this means for the project</span>
+      <p>If <code>rpm-proxy</code> were based on upstream's prebuilt attachment image, <strong>our nginx patch cadence would be open-appsec's patch cadence</strong>. When nginx ships a security fix we would wait for their rebuild, or drop the WAF. That is the same trap as before, only faster-moving. So ADR-007 is inverted: <strong>we compile the attachment ourselves, on every nginx release</strong>, and upstream's image becomes a reference build we diff against.</p>
+    </div>
+
+    <h3>How a patch reaches a deployment</h3>
+    <figure class="diagram">
+      <figcaption>Patch pipeline — target latency under 24 hours</figcaption>
+      <div class="rail">
+<pre class="mermaid">
+flowchart LR
+    NX["nginx X.Y.Z released"] --> W["upstream-watch — daily"]
+    W --> PR["PR editing versions.yaml"]
+    PR --> BLD["CI recompiles the attachment against X.Y.Z"]
+    BLD --> G{"release gate — nine checks"}
+    G -->|"pass"| PUB["publish, cosign, SBOM, provenance"]
+    G -->|"fail"| HOLD["previous stable stays, alert fires"]
+    PUB --> UPD["Updates screen shows the version and its CVEs"]
+    UPD --> ROLL["health-gated rolling upgrade"]
+</pre>
+      </div>
+    </figure>
+
+    <div class="cols">
+      <div>
+        <h3 style="margin-top:0">Release model</h3>
+        <div class="tw">
+          <table>
+            <tbody>
+              <tr><th>Version</th><td>One <code>RPM_VERSION</code> across every image we publish</td></tr>
+              <tr><th>Tags</th><td><code>2.4.1</code>, <code>2.4</code>, <code>2</code>, <code>stable</code>, <code>edge</code>, plus <code>2.4.1-nginx1.30.5</code> for exact pinning</td></tr>
+              <tr><th>Arch</th><td>linux/amd64 only — <code>openappsec/agent</code> publishes no arm64 build</td></tr>
+              <tr><th>Supply chain</th><td>cosign-signed, SBOM, SLSA provenance, CI fails on a critical CVE</td></tr>
+              <tr><th>Pins</th><td><code>versions.yaml</code> is the only place an upstream version is written</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>Upgrading is one variable:</p>
+        <pre class="code">RPM_VERSION=0.2.0 docker compose pull
+docker compose up -d</pre>
+      </div>
+      <div>
+        <h3 style="margin-top:0">The release gate</h3>
+        <p>Nothing is tagged <code>stable</code> until all nine pass:</p>
+        <ol style="font-size:14.2px">
+          <li>the attachment loads on this nginx build</li>
+          <li><code>nginx -t</code> on a representative generated bundle</li>
+          <li>prevent mode blocks a known attack</li>
+          <li>a clean request returns correct status, headers and body</li>
+          <li><code>proxy_cache</code> HIT and MISS sequence is correct</li>
+          <li>SIGHUP reload leaves the attachment working</li>
+          <li>njs loads; <code>auth_request</code> allows and denies correctly</li>
+          <li>HTTP/2 and HTTP/3 handshakes succeed</li>
+          <li>no shared-memory or file-descriptor leak after a sustained run</li>
+        </ol>
+        <p>A red gate keeps the previous <code>stable</code> in place and raises an alert. The fleet is never offered a build that has not passed.</p>
+      </div>
+    </div>
+
+    <h3>Staying compatible across a rolling upgrade</h3>
+    <div class="grid g2">
+      <div class="card"><span class="kicker">Agent protocol version</span><p>Core declares the range it supports. A node outside it is refused with a clear message rather than sent a bundle it would misparse.</p></div>
+      <div class="card"><span class="kicker">Expand and contract migrations</span><p>Forward-only, run at core startup behind an advisory lock, after an automatic pre-migration dump. One minor version of backward compatibility, so core and nodes may be upgraded in either order.</p></div>
+      <div class="card"><span class="kicker">Node capability matrix</span><p>The renderer knows each node's nginx version and will not emit a directive it does not support — <code>http3 on;</code> needs 1.25.0 or newer. A mixed-version fleet mid-upgrade renders correctly for each node.</p></div>
+      <div class="card"><span class="kicker">Who pulls the image</span><p>Containers cannot restart themselves without the Docker socket, and the control plane is not allowed to hold one. Default: the Updates screen generates the exact commands. Opt-in: a per-node <code>rpm-updater</code> sidecar with socket access, reachable only by core over mTLS, with a narrow action allowlist. Never a control plane with a socket.</p></div>
+    </div>
+
+    <div class="note">
+      <span class="kicker">The number that matters</span>
+      <p><strong>Patch latency</strong> — hours between an upstream nginx security release and a published, gate-passed <code>rpm-proxy</code> image. Target under 24 hours, tracked in CI, printed in every release note. It is the single figure that says whether this project solved the problem it exists for.</p>
+    </div>
+  </div>
+</section>
+
+<hr class="rule">
+
+<section id="roadmap" class="band">
+  <div class="wrap">
+    <div class="shead"><span class="snum">16</span><h2>Roadmap</h2></div>
+    <p class="lead">Each phase ships something usable. Phase 1 is deliberately narrow, because it is the phase that proves the whole thesis.</p>
+
+    <figure class="diagram">
+      <figcaption>Delivery order — no phase starts before its predecessor proves out</figcaption>
+      <div class="rail">
+<pre class="mermaid">
+flowchart LR
+    P0["Phase 0 — Foundation and ADRs"] --> P1["Phase 1 — Data plane spike"]
+    P1 --> P2["Phase 2 — Control plane core"]
+    P2 --> P3["Phase 3 — Interface v1, NPM parity"]
+    P3 --> P4["Phase 4 — open-appsec in the UI"]
+    P4 --> P5a["Phase 5a — CrowdSec L3"]
+    P5a --> P5b["Phase 5b — L7 sidecar, captcha"]
+    P5b --> P5c["Phase 5c — njs in-band and AppSec"]
+    P5c --> P6["Phase 6 — Migration, ASP, operations"]
+</pre>
+      </div>
+    </figure>
+
+    <div class="tw">
+      <table>
+        <thead><tr><th style="width:14%">Phase</th><th style="width:30%">Delivers</th><th>Done when</th></tr></thead>
+        <tbody>
+          <tr><td><strong>0</strong> Foundation</td><td>Repo layout, ADRs, compose skeleton, CI that builds and pins images, MIT plus NOTICE for transplanted code.</td><td>CI builds every image from a clean checkout and pins digests.</td></tr>
+          <tr><td><strong>1</strong> Data plane spike</td><td>Our nginx image with the attachment, the agent, a hand-written policy, a deliberately vulnerable target, and the reload agent. No interface.</td><td>Stock nginx loads the module; IPC works under compose; prevent mode blocks a real attack; <code>proxy_cache</code> works alongside it; the agent validates, activates and rolls back. <strong>No UI work starts before this passes.</strong></td></tr>
+          <tr><td><strong>2</strong> Control plane</td><td>Schema and migrations, the config renderer with NPM's templates ported, the mTLS rollout protocol, REST API with OpenAPI, ACME via lego for http-01 and dns-01, audit log.</td><td>A host and a wildcard certificate can be created, rolled out to two nodes and rolled back, entirely from the API.</td></tr>
+          <tr><td><strong>3</strong> Interface v1</td><td>Hosts, certificates, access lists, upstreams, cache profiles, diff, validate, apply, rollback, live logs.</td><td>Feature parity with NPM, minus the WAF, on desktop and phone.</td></tr>
+          <tr><td><strong>4</strong> WAF</td><td>Per-host policy editor, exceptions, custom rules, tuning review, event feed, generated-policy drawer.</td><td>A false positive can be tuned away from the interface in under a minute, and the generated YAML matches what the agent loaded.</td></tr>
+          <tr><td><strong>5a–5c</strong> CrowdSec</td><td>LAPI and acquisition, firewall bouncer, decisions UI; then the L7 sidecar with captcha and ban pages; then njs with AppSec.</td><td>Each layer blocks a real attack and is attributable in the debug console.</td></tr>
+          <tr><td><strong>6</strong> Migration and ASP</td><td>NPM database importer, backup and restore, tenancy, quotas, white-labelling, SSO, usage export, documentation.</td><td>The existing NPM 2.17.1 configuration imports cleanly and serves production traffic.</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>Decisions already locked</h3>
+    <div class="tw">
+      <table>
+        <thead><tr><th style="width:9%">ADR</th><th style="width:24%">Decision</th><th>Rationale</th></tr></thead>
+        <tbody>
+          <tr><td>001</td><td>New repository, selective transplant from NPM</td><td>A fork inherits a rebuilt nginx, the single-container coupling and a rebase burden against NPM v3.</td></tr>
+          <tr><td>002</td><td>Go control plane</td><td>Single static binary, embedded lego and templates, small hardened container, strong typing for the renderer.</td></tr>
+          <tr><td>003</td><td>React and TypeScript interface, built from scratch</td><td>Nothing salvageable from Backbone and jQuery; the interface is where the new product lives.</td></tr>
+          <tr><td>004</td><td>PostgreSQL only</td><td>Migrations, concurrency, JSONB policy documents, audit history, no dual code path to test forever.</td></tr>
+          <tr><td>005</td><td>Multi-node from day one</td><td>mTLS HTTP/2 rollout. Retrofitting a network protocol onto a shared-volume design is a rewrite.</td></tr>
+          <tr><td>006</td><td>Stock official nginx only</td><td>The attachment image proves stock nginx is sufficient.</td></tr>
+          <tr><td>007</td><td>We compile the attachment ourselves, every nginx release</td><td>Revised the same day. nginx refuses to load a module built for another patch version, so basing on upstream's image would hand them our patch cadence.</td></tr>
+          <tr><td>008</td><td>CrowdSec L3 plus L7 plus njs in-band</td><td>Full parity with the Lua bouncer and beyond. Accepted cost: custom code in the request path and two WAFs to tune.</td></tr>
+          <tr><td>009</td><td>Upgradeability as a first-class requirement</td><td>One version across the stack, automated upstream watch, a nine-check release gate, health-gated rolling upgrade. Patch latency is the headline metric.</td></tr>
+          <tr><td>010</td><td>Generate v1beta1 policy, and always verify it applied</td><td>Measured in Phase 1: v1beta2 parses but never enforces under Docker with agent 1.1.36. The generator is schema-version aware, and every rollout asserts the policy actually took effect.</td></tr>
+          <tr><td>011</td><td>Reload opens a WAF gap; the health gate verifies enforcement</td><td>Measured: up to ~4.9s of unprotected traffic per reload, with nginx reporting healthy. Multi-node rollouts drain; the gate fires a synthetic attack rather than checking liveness.</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>Risks worth stating plainly</h3>
+    <div class="grid g2">
+      <div class="card"><span class="kicker">The reload agent</span><p>It is the component that can break the edge. Mitigated by validate-before-apply, atomic flip, auto-rollback, health gating and integration tests in CI — but it deserves the most test coverage in the system.</p></div>
+      <div class="card"><span class="kicker">Two in-band WAFs</span><p>Double the latency budget and double the tuning. Mitigated by per-host enablement, fail-open, a millisecond budget and per-engine attribution. Accepted deliberately, not by accident.</p></div>
+      <div class="card"><span class="kicker">Attachment and nginx versions</span><p>The original failure. Mitigated by owning the build in CI, plus a nightly job that tries the newest nginx release and fails loudly when it breaks.</p></div>
+      <div class="card"><span class="kicker">Scope</span><p>This is a product, not a weekend. The defence is phase discipline: Phase 1 is narrow and proves the thesis, and nothing downstream starts until it passes.</p></div>
+    </div>
+  </div>
+</section>
+
+<hr class="rule">
+
+<section id="appendix" class="band">
+  <div class="wrap">
+    <div class="shead"><span class="snum">17</span><h2>Appendix</h2></div>
+    <h3>Repository layout</h3>
+    <pre class="code">rpm_improved/
+├── <span class="k">proxy/</span>              <span class="c"># rpm-proxy image: stock nginx + attachment + reload-agent</span>
+│   ├── Dockerfile      <span class="c"># FROM ghcr.io/openappsec/nginx-attachment@sha256:...</span>
+│   ├── Dockerfile.selfbuild  <span class="c"># CI escape hatch: build the attachment ourselves</span>
+│   └── agent/          <span class="c"># Go reload agent, mTLS HTTP/2</span>
+├── <span class="k">core/</span>               <span class="c"># rpm-core: Go API, renderer, ACME, policy generator</span>
+│   ├── cmd/ internal/ migrations/
+│   └── templates/      <span class="c"># nginx templates ported from NPM (MIT, see NOTICE)</span>
+├── <span class="k">ui/</span>                 <span class="c"># React + TypeScript admin interface</span>
+├── <span class="k">bouncer/</span>            <span class="c"># rpm-bouncer: auth_request sidecar (Phase 5b)</span>
+├── <span class="k">njs/</span>                <span class="c"># in-band handler (Phase 5c)</span>
+├── <span class="k">deploy/</span>             <span class="c"># compose files, profiles, example .env</span>
+├── <span class="k">docs/</span>               <span class="c"># this document, ADRs, runbooks</span>
+├── LICENSE  NOTICE  the architecture decision records  README.md
+└── .gitignore          <span class="c"># includes .gh_token and anything key-shaped</span></pre>
+
+    <h3>Compose skeleton</h3>
+    <pre class="code"><span class="k">services</span>:
+  <span class="k">rpm-proxy</span>:
+    <span class="k">image</span>: ghcr.io/alessiobravi/rpm-proxy:${RPM_VERSION}
+    <span class="k">ipc</span>: service:appsec-agent          <span class="c"># required by the attachment</span>
+    <span class="k">ports</span>: [<span class="s">"80:80"</span>, <span class="s">"443:443"</span>, <span class="s">"443:443/udp"</span>]
+    <span class="k">volumes</span>:
+      - bundles:/var/lib/rpm/bundles:ro  <span class="c"># config is read-only to nginx</span>
+      - logs:/var/log/nginx
+    <span class="k">networks</span>: [edge, control]
+
+  <span class="k">appsec-agent</span>:
+    <span class="k">image</span>: ghcr.io/openappsec/agent:${APPSEC_VERSION}
+    <span class="k">ipc</span>: shareable
+    <span class="k">environment</span>: [<span class="s">"autoPolicyLoad=true"</span>, <span class="s">"registered_server=NGINX"</span>]
+    <span class="k">volumes</span>:
+      - appsec-conf:/etc/cp/conf
+      - appsec-data:/etc/cp/data
+      - appsec-logs:/var/log/nano_agent
+      - policy:/ext/appsec              <span class="c"># written by rpm-core</span>
+
+  <span class="k">rpm-core</span>:
+    <span class="k">image</span>: ghcr.io/alessiobravi/rpm-core:${RPM_VERSION}
+    <span class="k">volumes</span>: [bundles:/var/lib/rpm/bundles, policy:/ext/appsec, logs:/var/log/nginx:ro]
+    <span class="k">networks</span>: [control, management]
+
+  <span class="k">crowdsec</span>:
+    <span class="k">image</span>: crowdsecurity/crowdsec:${CS_VERSION}
+    <span class="k">volumes</span>: [logs:/var/log/nginx:ro, cs-config:/etc/crowdsec, cs-data:/var/lib/crowdsec/data]
+
+  <span class="k">cs-firewall-bouncer</span>:
+    <span class="k">image</span>: crowdsecurity/cs-firewall-bouncer:${CS_FWB_VERSION}
+    <span class="k">network_mode</span>: host
+    <span class="k">cap_add</span>: [NET_ADMIN, NET_RAW]
+
+  <span class="k">rpm-db</span>:
+    <span class="k">image</span>: postgres:${PG_VERSION}
+    <span class="k">networks</span>: [control]
+
+<span class="c"># profiles: "learning" adds smartsync, smartsync-shared-files, smartsync-tuning</span>
+<span class="c"># profiles: "appsec-inband" adds the CrowdSec AppSec component (Phase 5c)</span></pre>
+
+    <h3>Glossary</h3>
+    <dl class="kv">
+      <dt>attachment</dt><dd>The open-appsec nginx dynamic module, <code>ngx_cp_attachment_module.so</code>, which hands HTTP transactions to the agent over shared memory.</dd>
+      <dt>agent</dt><dd>The open-appsec process holding the security logic and the loaded policy.</dd>
+      <dt>bundle</dt><dd>A complete, self-contained, versioned rendering of the whole nginx configuration, including certificates and the WAF policy.</dd>
+      <dt>revision</dt><dd>An immutable numbered configuration state. Rolling back means activating an earlier one.</dd>
+      <dt>decision</dt><dd>A CrowdSec verdict on a source — ban, captcha or allow — with a duration and an origin scenario.</dd>
+      <dt>LAPI</dt><dd>CrowdSec's local API, which stores decisions and serves them to bouncers.</dd>
+      <dt>bouncer</dt><dd>A CrowdSec remediation component. Here: nftables at L3, our sidecar at L7, njs in band.</dd>
+      <dt>ARI</dt><dd>ACME Renewal Information — a CA-published window telling clients when to renew, which lets a CA reschedule the estate during an incident.</dd>
+      <dt>EAB</dt><dd>External Account Binding, required by CAs such as ZeroSSL and Google Trust Services to tie an ACME account to a registered identity.</dd>
+    </dl>
+  </div>
+</section>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    <p style="margin:0">RPM Improved · architecture and interface blueprint · drafted 23 November 2026. Technical findings about open-appsec, CrowdSec and nginx were verified against upstream images, repositories and documentation on that date; versions move, so re-check before Phase 1.</p>
+  </div>
+</footer>
+
+<script>
+(function () {
+  // segmented controls
+  document.querySelectorAll('[data-seg]').forEach(function (seg) {
+    seg.addEventListener('click', function (e) {
+      var b = e.target.closest('button');
+      if (!b || !seg.contains(b)) return;
+      seg.querySelectorAll('button').forEach(function (x) { x.setAttribute('aria-pressed', String(x === b)); });
+    });
+  });
+  // debug console tabs
+  document.querySelectorAll('[data-tabs]').forEach(function (bar) {
+    bar.addEventListener('click', function (e) {
+      var b = e.target.closest('button[data-tab]');
+      if (!b || !bar.contains(b)) return;
+      bar.querySelectorAll('button[data-tab]').forEach(function (x) {
+        var on = x === b;
+        x.setAttribute('aria-selected', String(on));
+        var p = document.getElementById(x.dataset.tab);
+        if (p) p.hidden = !on;
+      });
+    });
+  });
+})();
+</script>

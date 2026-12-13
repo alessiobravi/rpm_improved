@@ -1,0 +1,37 @@
+# The node's own loopback listener: request counters and CrowdSec status.
+# Never reachable off-box.
+#
+# Served as a file rather than with `return`: `return` runs in the rewrite
+# phase, before the access phase, which matters for anything inspecting here.
+server {
+    listen 127.0.0.1:{{.ProbePort}};
+    server_name _;
+    access_log off;
+
+    # Request counts, for the agent. Loopback only, like everything else on
+    # this listener.
+    location = /__rpm/counters {
+        js_content counters.report;
+    }
+
+    root /usr/share/nginx/probe;
+    location {{.ProbePath}} {
+        default_type text/plain;
+        try_files /probe.txt =404;
+    }
+{{- if .CrowdSec.Enabled }}
+
+    # The CrowdSec poller. js_periodic needs a location to live in, and this
+    # server is already loopback-only -- putting it on a public listener
+    # would expose an endpoint that exists solely to drive a timer.
+    location @cs_poll {
+        js_periodic crowdsec.poll interval={{ .CrowdSec.Interval }};
+    }
+
+    # What this node is ACTUALLY enforcing, for the agent to report. The same
+    # intent-versus-fact discipline as the WAF mode.
+    location = /__rpm/crowdsec {
+        js_content crowdsec.status;
+    }
+{{- end }}
+}

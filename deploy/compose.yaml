@@ -1,0 +1,164 @@
+# RPM Improved — reference deployment.
+#
+# Upgrading is one variable (ADR-009):
+#   RPM_VERSION=0.5.6 docker compose pull && docker compose up -d
+#
+# Optional profiles:
+#   --profile learning       open-appsec local learning + tuning
+#   --profile crowdsec       detection + L3 enforcement
+#   --profile appsec-inband  CrowdSec AppSec via njs (Phase 5c, off by default)
+
+name: rpm
+
+services:
+  rpm-proxy:
+    image: ghcr.io/alessiobravi/rpm-proxy:${RPM_VERSION:?set RPM_VERSION}
+    restart: unless-stopped
+    # Required by the open-appsec attachment: shared-memory IPC with the agent.
+    ipc: service:appsec-agent
+    depends_on: [appsec-agent]
+    environment:
+    ports:
+      # Ports are variables so a host that already serves something on
+      # 80 or 443 can still run this. The container side never moves:
+      # certificates, redirects and the ACME http-01 challenge are all
+      # written for 80 and 443 inside the network.
+      #
+      # http-01 issuance needs port 80 reachable from the internet on
+      # the standard port, so changing PROXY_HTTP_PORT means using DNS-01 or
+      # putting something in front that forwards to it.
+      - "${PROXY_HTTP_PORT:-80}:80"
+      - "${PROXY_HTTPS_PORT:-443}:443"
+      - "${PROXY_HTTPS_PORT:-443}:443/udp"       # HTTP/3
+    volumes:
+      - bundles:/var/lib/rpm/bundles:ro   # config is READ-ONLY to nginx
+      - nginx-logs:/var/log/nginx
+      - cache:/var/cache/nginx/rpm
+    networks: [edge, control]
+
+  appsec-agent:
+    image: ghcr.io/alessiobravi/rpm-agent:${RPM_VERSION:?set RPM_VERSION}
+    restart: unless-stopped
+    ipc: shareable
+    environment:
+      - RPM_WAF_FAIL_OPEN_MS=${RPM_WAF_FAIL_OPEN_MS:-500}
+      - autoPolicyLoad=true
+      - registered_server=NGINX
+      - user_email=${APPSEC_USER_EMAIL:-}
+    volumes:
+      - appsec-conf:/etc/cp/conf
+      - appsec-data:/etc/cp/data
+      - appsec-logs:/var/log/nano_agent
+      - policy:/ext/appsec              # local_policy.yaml, written by rpm-core
+    # The image's own CMD starts the fail-open watcher beside the
+    # agent. Overriding it with the bare binary silently dropped that,
+    # which left the inspection window at the attachment's shipped 50ms
+    # while every file here said 500 -- so the command is spelled out
+    # in full rather than replaced.
+    command: ["/bin/sh", "-c", "/usr/local/bin/set-fail-open & exec /usr/local/bin/event-shipper /cp-nano-agent"]
+    # Explicit: "control" is internal, so egress comes from "management".
+    # The agent needs egress only for cloud logging / shared learning; drop
+    # "management" to run it fully offline.
+    networks: [control, management]
+
+  rpm-core:
+    image: ghcr.io/alessiobravi/rpm-core:${RPM_VERSION:?set RPM_VERSION}
+    restart: unless-stopped
+    depends_on:
+      rpm-db:
+        condition: service_healthy
+    environment:
+      - RPM_CROWDSEC_CTL_DIR=/ext/crowdsec
+      # Required. `openssl rand -base64 32`. See .env.example.
+      - DATA_ENCRYPTION_KEY=${DATA_ENCRYPTION_KEY:?set DATA_ENCRYPTION_KEY — openssl rand -base64 32}
+      - RPM_DB_DSN=postgres://rpm:${DB_PASSWORD:?set DB_PASSWORD}@rpm-db:5432/rpm?sslmode=disable
+      - RPM_LISTEN=:8080
+      # Passkeys need a secure context: browsers expose the WebAuthn API only
+      # over HTTPS (or localhost), and the origin must match exactly. Left
+      # unset the panel simply hides the passkey button rather than failing.
+      - RPM_WEBAUTHN_RPID=${WEBAUTHN_RPID:-}
+      - RPM_WEBAUTHN_ORIGIN=${WEBAUTHN_ORIGIN:-}
+    volumes:
+      - csctl:/ext/crowdsec
+      # Scheduled backups. Its own volume on purpose: an archive
+      # written inside the container dies with it.
+      - rpm-backups:/var/lib/rpm-backups
+      # Read-only: the country database CrowdSec already keeps current,
+      # so country rules need no second MaxMind account. Nothing is
+      # redistributed — this reads a file CrowdSec put on this host.
+      - cs-data:/crowdsec-data:ro
+      - bundles:/var/lib/rpm/bundles     # read-write: core renders here
+      - policy:/ext/appsec
+      - nginx-logs:/var/log/nginx:ro     # log collector for rollups
+      - certs:/var/lib/rpm/certs
+    networks: [control, management]
+
+  rpm-db:
+    image: ghcr.io/alessiobravi/rpm-db:${RPM_VERSION:?set RPM_VERSION}
+    restart: unless-stopped
+    environment:
+      - POSTGRES_USER=rpm
+      - POSTGRES_DB=rpm
+      - POSTGRES_PASSWORD=${DB_PASSWORD:?set DB_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks: [control]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U rpm"]
+      interval: 10s
+
+  crowdsec:
+    profiles: [crowdsec]
+    image: ghcr.io/alessiobravi/rpm-crowdsec:${RPM_VERSION:?set RPM_VERSION}
+    restart: unless-stopped
+    environment:
+      # The floor. With the panel, collections are chosen in
+      # Settings and installed on top of these.
+      - COLLECTIONS=crowdsecurity/nginx crowdsecurity/base-http-scenarios
+    volumes:
+      - nginx-logs:/var/log/nginx:ro
+      - csctl:/ext/crowdsec          # desired.json, written by rpm-core
+      - cs-config:/etc/crowdsec
+      - cs-data:/var/lib/crowdsec/data
+    # NOT control-only: "control" is internal, and CrowdSec needs egress to
+    # download hub collections and the community blocklist.
+    networks: [control, management]
+
+  # The ONE third-party application image here, and it is opt-in.
+  #
+  # It drops bans into nftables on the host, which is a different job from
+  # the njs remediation that ships in rpm-proxy -- that one refuses requests
+  # at the proxy and needs no host privileges. Enable this only if you want
+  # bans enforced at the packet level too, and note that it runs with
+  # NET_ADMIN on the host network.
+  #
+  # Not rebuilt from packages because there is no package: upstream ships a
+  # Go binary and its own image. If that matters to you, leave the profile
+  # off -- nothing else depends on it.
+  cs-firewall-bouncer:
+    profiles: [crowdsec-nftables]
+    image: crowdsecurity/cs-firewall-bouncer:v${CS_FWB_VERSION:-0.0.31}
+    restart: unless-stopped
+    network_mode: host
+    cap_add: [NET_ADMIN, NET_RAW]
+    depends_on: [crowdsec]
+
+volumes:
+  bundles: {}
+  policy: {}
+  csctl: {}
+  certs: {}
+  cache: {}
+  nginx-logs: {}
+  pgdata: {}
+  appsec-conf: {}
+  appsec-data: {}
+  appsec-logs: {}
+  cs-config: {}
+  rpm-backups: {}
+  cs-data: {}
+
+networks:
+  edge: {}
+  control: { internal: true }
+  management: {}

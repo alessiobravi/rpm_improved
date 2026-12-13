@@ -1,0 +1,222 @@
+# Build and publish the five images a release consists of.
+#
+# Triggered by pushing a tag like v0.5.6. The tag is the only place a
+# released version is declared: the image tag, the binary's own
+# version string and what `docker compose pull` fetches all come from
+# it, so there is nothing to keep in step by hand.
+#
+# amd64 only, deliberately. These images compile nginx modules and a
+# Go binary; a second architecture means QEMU on a hosted runner and
+# a build measured in tens of minutes, for a platform nothing has
+# been tested on. Adding arm64 later does not invalidate anything
+# published before it.
+name: Publish a release
+
+# What the run is CALLED in the Actions list.
+#
+# A list of runs all named "Publish a release" is a list you have to
+# click to read. The tag is the one fact that distinguishes them, so it
+# goes in the title -- and v0.5.1, the first release published from a
+# public repository, says so, because it is the one run somebody will
+# come looking for later.
+run-name: >-
+  ${{ github.ref_name == 'v0.5.6'
+      && 'INITIAL PUBLIC RELEASE — v0.5.6'
+      || format('Release {0}', github.ref_name) }}
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to build, without the leading v"
+        required: true
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  images:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # core builds from the repository root: it needs both ui/ and core/.
+          - image: rpm-core
+            context: .
+            file: core/Dockerfile
+          - image: rpm-proxy
+            context: proxy
+            file: proxy/Dockerfile
+          - image: rpm-agent
+            context: appsec
+            file: appsec/Dockerfile
+          - image: rpm-db
+            context: db
+            file: db/Dockerfile
+          - image: rpm-crowdsec
+            context: crowdsec
+            file: crowdsec/Dockerfile
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Work out the version
+        id: v
+        run: |
+          if [ -n "${{ inputs.version }}" ]; then
+            v="${{ inputs.version }}"
+          else
+            v="${GITHUB_REF_NAME#v}"
+          fi
+          # A tag that is not a version would publish an image nobody
+          # can ask for by name.
+          case "$v" in
+            [0-9]*.[0-9]*.[0-9]*) ;;
+            *) echo "::error::'$v' is not a version like 0.4.1"; exit 1 ;;
+          esac
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "owner=${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
+          platforms: linux/amd64
+          push: true
+          # RPM_VERSION is only read by core; the others ignore it.
+          build-args: RPM_VERSION=${{ steps.v.outputs.version }}
+          tags: |
+            ghcr.io/${{ steps.v.outputs.owner }}/${{ matrix.image }}:${{ steps.v.outputs.version }}
+            ghcr.io/${{ steps.v.outputs.owner }}/${{ matrix.image }}:latest
+          cache-from: type=gha,scope=${{ matrix.image }}
+          cache-to: type=gha,scope=${{ matrix.image }},mode=max
+          provenance: true
+          sbom: true
+
+  release:
+    needs: images
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      contents: write
+      packages: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # This job needs its own login.
+      #
+      # It is a different job from the one that pushed, so it starts on a
+      # clean runner with no Docker credentials. Without this, inspecting
+      # a private package answers 401 and every digest in the release
+      # notes read "unavailable", which is how this was found.
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Collect the digests
+        id: d
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          o="${GITHUB_REPOSITORY_OWNER,,}"
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "owner=$o" >> "$GITHUB_OUTPUT"
+          {
+            echo "| image | digest |"
+            echo "|---|---|"
+            for i in rpm-core rpm-proxy rpm-agent rpm-db rpm-crowdsec; do
+              # Why it failed, not just that it did. The previous version
+              # discarded stderr and printed "unavailable", which says
+              # nothing about whether the image is missing, the login is
+              # wrong, or the registry is down.
+              if err=$(docker buildx imagetools inspect "ghcr.io/$o/$i:$v" \
+                         --format '{{.Manifest.Digest}}' 2>&1); then
+                d="$err"
+              else
+                echo "::warning::no digest for ghcr.io/$o/$i:$v — $err"
+                d="unavailable"
+                missing=1
+              fi
+              echo "| \`ghcr.io/$o/$i:$v\` | \`$d\` |"
+            done
+          } > digests.md
+          cat digests.md >> "$GITHUB_STEP_SUMMARY"
+          # A release whose notes tell people to pin a digest, and then
+          # offer none, is worse than one that does not mention pinning.
+          if [ "${missing:-0}" = "1" ]; then
+            echo "::error::at least one digest could not be read; the notes would tell people to pin something that is not there"
+            exit 1
+          fi
+
+      - name: Assemble what somebody downloads
+        run: |
+          v="${{ steps.d.outputs.version }}"
+          mkdir -p dist
+          cp deploy/compose.yaml dist/compose.yaml
+          cp .env.example dist/.env.example
+          sed -i "s/^RPM_VERSION=.*/RPM_VERSION=$v/" dist/.env.example
+          # One archive, so the two files that have to match cannot be
+          # fetched from different releases by accident.
+          tar -czf rpm-improved-deploy.tar.gz -C dist compose.yaml .env.example
+
+      - name: Write the notes
+        run: |
+          v="${{ steps.d.outputs.version }}"
+          o="${{ steps.d.outputs.owner }}"
+          cat > notes.md <<EOF
+          Images for this release are on the GitHub Container Registry. Nothing
+          is built on your machine.
+
+          \`\`\`bash
+          curl -fsSLO https://github.com/$GITHUB_REPOSITORY/releases/latest/download/rpm-improved-deploy.tar.gz
+          tar xzf rpm-improved-deploy.tar.gz
+          openssl rand -base64 30   # put this in .env as DB_PASSWORD
+          docker compose up -d
+          \`\`\`
+
+          Then open the panel and create the first administrator.
+
+          ## Images
+
+          \`\`\`bash
+          docker pull ghcr.io/$o/rpm-core:$v
+          docker pull ghcr.io/$o/rpm-proxy:$v
+          docker pull ghcr.io/$o/rpm-agent:$v
+          docker pull ghcr.io/$o/rpm-db:$v
+          docker pull ghcr.io/$o/rpm-crowdsec:$v
+          \`\`\`
+
+          \`:latest\` always points at the newest release, so
+          \`RPM_VERSION=latest docker compose pull\` tracks it. Pin a digest
+          below for a fleet that cannot move underneath you.
+
+          EOF
+          cat digests.md >> notes.md
+          printf '\n**linux/amd64.** See [docs/IN-ACTION.md](docs/IN-ACTION.md) for what it looks like, [docs/PROTECTION.md](docs/PROTECTION.md) for what inspects a request, and [docs/SECURITY.md](docs/SECURITY.md) for how each part behaves and where it is heading before you run it.\n' >> notes.md
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          v="${{ steps.d.outputs.version }}"
+          # --latest marks it as the one the Releases page offers first,
+          # which is what "download the last release" means to a visitor.
+          gh release create "v$v" \
+            --title "v$v" \
+            --notes-file notes.md \
+            --latest \
+            rpm-improved-deploy.tar.gz

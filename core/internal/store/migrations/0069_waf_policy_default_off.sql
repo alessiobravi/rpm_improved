@@ -1,0 +1,17 @@
+-- A per-host WAF row created without a mode meant "inspect".
+--
+-- waf_policy.mode defaulted to 'detect', so any row created without
+-- naming one arrived switched on. A host configured only through a
+-- profile had no row at all; saving it created one from that default,
+-- and detaching the profile then left no profile and mode detect --
+-- a site still inspected while the panel read "Not inspected".
+--
+-- Protection should never be the thing you get by not saying anything.
+-- The code names the mode explicitly now; this makes the fallback
+-- agree with it.
+--
+-- Existing rows are deliberately NOT rewritten. A host out there with
+-- no profile and mode prevent is being inspected today, and turning
+-- that off during an upgrade would remove protection somebody is
+-- relying on without asking. Saving that host in the panel settles it.
+ALTER TABLE waf_policy ALTER COLUMN mode SET DEFAULT 'inactive';

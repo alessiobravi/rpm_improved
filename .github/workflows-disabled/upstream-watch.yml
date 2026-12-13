@@ -1,0 +1,82 @@
+name: upstream-watch
+
+# ADR-009 §10.3 — the job that keeps patch latency under 24h.
+# Compares versions.yaml against upstream daily and opens a PR when anything moves.
+# A new nginx release REQUIRES recompiling the attachment, so it dispatches a build.
+
+on:
+  schedule:
+    - cron: '17 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve latest upstream versions
+        id: up
+        run: |
+          set -euo pipefail
+          # nginx releases: EVEN minor = stable (1.30.x), ODD minor = mainline (1.31.x).
+          # Honour the pinned track -- without this we would silently jump a
+          # stable deployment onto mainline.
+          TRACK=$(yq -r '.nginx.track' versions.yaml)
+          case "$TRACK" in
+            stable)   PARITY=0 ;;
+            mainline) PARITY=1 ;;
+            *) echo "::error::unknown nginx track '$TRACK' in versions.yaml"; exit 1 ;;
+          esac
+          NGINX_LATEST=$(curl -fsSL "https://hub.docker.com/v2/repositories/library/nginx/tags?page_size=100&name=alpine" \
+            | jq -r '.results[].name' \
+            | grep -E '^[0-9]+\.[0-9]+\.[0-9]+-alpine$' | sed 's/-alpine//' \
+            | awk -F. -v p="$PARITY" '$2 % 2 == p' \
+            | sort -V | tail -1)
+          if [ -z "$NGINX_LATEST" ]; then
+            echo "::error::no nginx release found on track '$TRACK'"; exit 1
+          fi
+          echo "resolved nginx track=$TRACK -> $NGINX_LATEST"
+
+          # the agent IS released with tags; the attachment repo is NOT -- track main's SHA
+          AGENT_LATEST=$(curl -fsSL https://api.github.com/repos/openappsec/openappsec/releases/latest | jq -r .tag_name)
+          ATT_SHA=$(curl -fsSL https://api.github.com/repos/openappsec/attachment/commits/main | jq -r .sha)
+          CS_LATEST=$(curl -fsSL https://api.github.com/repos/crowdsecurity/crowdsec/releases/latest | jq -r '.tag_name | ltrimstr("v")')
+
+          {
+            echo "nginx_latest=$NGINX_LATEST"
+            echo "agent_latest=$AGENT_LATEST"
+            echo "attachment_sha_latest=$ATT_SHA"
+            echo "crowdsec_latest=$CS_LATEST"
+            echo "nginx_current=$(yq -r '.nginx.version' versions.yaml)"
+            echo "attachment_current=$(yq -r '.openappsec.attachment_sha' versions.yaml)"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Update pins
+        run: |
+          yq -i '.nginx.version = "${{ steps.up.outputs.nginx_latest }}"' versions.yaml
+          yq -i '.openappsec.attachment_sha = "${{ steps.up.outputs.attachment_sha_latest }}"' versions.yaml
+          yq -i '.openappsec.agent_tag       = "${{ steps.up.outputs.agent_latest }}"' versions.yaml
+          yq -i '.crowdsec.lapi             = "${{ steps.up.outputs.crowdsec_latest }}"'  versions.yaml
+
+      - name: Open PR
+        uses: peter-evans/create-pull-request@v7
+        with:
+          branch: chore/upstream-bump
+          title: 'chore: upstream bump (nginx ${{ steps.up.outputs.nginx_latest }})'
+          labels: upstream, security
+          body: |
+            Automated upstream bump.
+
+            | component  | from | to |
+            |---|---|---|
+            | nginx      | ${{ steps.up.outputs.nginx_current }} | ${{ steps.up.outputs.nginx_latest }} |
+            | attachment | ${{ steps.up.outputs.attachment_current }} | ${{ steps.up.outputs.attachment_sha_latest }} |
+
+            An nginx bump **requires recompiling the open-appsec attachment** — a module built for a
+            different patch version will not load (`src/core/ngx_module.c`). The proxy-image workflow
+            rebuilds and runs the release gate on this branch. Do not merge on a red gate.

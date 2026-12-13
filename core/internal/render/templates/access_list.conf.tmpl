@@ -1,0 +1,25 @@
+    # access list: {{ .Name }}
+{{- if .Auths }}
+    auth_basic "{{ .Name }}";
+    auth_basic_user_file /var/lib/rpm/current/auth/{{ .ID }}.htpasswd;
+{{- end }}
+{{- if .Clients }}
+{{- if and .Auths .SatisfyAny }}
+    # satisfy any: either a valid login OR an allowed address gets through
+    satisfy any;
+{{- else if .Auths }}
+    # satisfy all: a valid login AND an allowed address are both required
+    satisfy all;
+{{- end }}
+{{- range .Clients }}
+    {{ .Directive }} {{ .Address }};
+{{- end }}
+{{- if .NeedsImplicitDeny }}
+    # closing deny: an allow-list without it permits everything that did not match
+    deny all;
+{{- end }}
+{{- end }}
+{{- if not .PassAuth }}
+    # pass_auth off: the upstream never sees the credentials used at the gate
+    proxy_set_header Authorization "";
+{{- end }}

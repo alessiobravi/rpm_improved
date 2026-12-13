@@ -1,0 +1,139 @@
+package service
+
+import (
+	"archive/tar"
+	"compress/gzip"
+	"context"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+)
+
+// RefreshGeoIP downloads the operator's own MaxMind database and stores
+// it.
+//
+// Their licence key, their account, their download. Nothing about the
+// database is redistributed by this project — which is the whole reason
+// it is fetched at run time rather than shipped in an image.
+func (s *Service) RefreshGeoIP(ctx context.Context, tenant int64) (err error) {
+	defer func() {
+		msg := ""
+		if err != nil {
+			msg = err.Error()
+		}
+		s.Store.GeoIPRefreshResult(ctx, tenant, err == nil, msg)
+	}()
+
+	// The copy CrowdSec already keeps, when that is what was chosen.
+	// Nothing is downloaded and no credential is needed: the file is
+	// already on this host, put there by the operator's own CrowdSec.
+	if prov, perr := s.Store.GeoIPProvider(ctx, tenant); perr == nil && prov == "crowdsec" {
+		body, name, mod, cerr := crowdsecGeoIP()
+		if cerr != nil {
+			return cerr
+		}
+		return s.Store.SaveGeoIPFrom(ctx, tenant,
+			fmt.Sprintf("%s via CrowdSec, dated %s", name, mod.UTC().Format("2006-01-02")),
+			body, "crowdsec")
+	}
+
+	edition, _, key, cerr := s.Store.GeoIPCredential(ctx, tenant)
+	if cerr != nil || strings.TrimSpace(key) == "" {
+		return fmt.Errorf("no MaxMind licence key is configured, and this " +
+			"installation is not set to use the copy CrowdSec keeps")
+	}
+	if edition == "" {
+		edition = "GeoLite2-Country"
+	}
+	u := "https://download.maxmind.com/app/geoip_download?" + url.Values{
+		"edition_id":  {edition},
+		"license_key": {key},
+		"suffix":      {"tar.gz"},
+	}.Encode()
+
+	cctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
+	defer cancel()
+	req, _ := http.NewRequestWithContext(cctx, http.MethodGet, u, nil)
+	resp, derr := (&http.Client{Timeout: 3 * time.Minute}).Do(req)
+	if derr != nil {
+		return fmt.Errorf("could not reach MaxMind: %w", derr)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusUnauthorized {
+		return fmt.Errorf("MaxMind refused the licence key")
+	}
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("MaxMind answered %s", resp.Status)
+	}
+
+	// The download is a tar.gz holding one .mmdb among readmes and
+	// checksums; take that and nothing else.
+	gz, gerr := gzip.NewReader(io.LimitReader(resp.Body, 256<<20))
+	if gerr != nil {
+		return fmt.Errorf("the download is not gzip: %w", gerr)
+	}
+	defer gz.Close()
+	tr := tar.NewReader(gz)
+	var body []byte
+	var name string
+	for {
+		h, terr := tr.Next()
+		if terr == io.EOF {
+			break
+		}
+		if terr != nil {
+			return fmt.Errorf("the archive could not be read: %w", terr)
+		}
+		if h.Typeflag != tar.TypeReg || !strings.HasSuffix(h.Name, ".mmdb") {
+			continue
+		}
+		b, rerr := io.ReadAll(io.LimitReader(tr, 512<<20))
+		if rerr != nil {
+			return fmt.Errorf("the database could not be read: %w", rerr)
+		}
+		body, name = b, h.Name[strings.LastIndex(h.Name, "/")+1:]
+		break
+	}
+	if len(body) == 0 {
+		return fmt.Errorf("the archive contained no .mmdb file")
+	}
+	// Validated exactly as an uploaded one is: a file that is not a
+	// GeoIP database would take nginx down at the next reload, and a
+	// scheduled job must never be the thing that does that.
+	return s.Store.SaveGeoIPFrom(ctx, tenant, name, body, "maxmind")
+}
+
+// A ticker does not fire until a whole interval has passed, so a
+// process restarted more often than its own interval never runs this
+// at all. An installation that reboots nightly would never renew a
+// certificate, and nobody would see an error, because nothing ran.
+// The work asks the database what is due, so running it once at
+// startup costs a query when there is nothing to do.
+//
+// GeoIPRefreshLoop keeps the database current for anyone who asked.
+func (s *Service) GeoIPRefreshLoop(ctx context.Context, every time.Duration) {
+	t := time.NewTicker(every)
+	defer t.Stop()
+	s.refreshDueGeoIP(ctx)
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			s.refreshDueGeoIP(ctx)
+		}
+	}
+}
+
+func (s *Service) refreshDueGeoIP(ctx context.Context) {
+	due, err := s.Store.GeoIPDueForRefresh(ctx)
+	if err != nil {
+		return
+	}
+	for _, tid := range due {
+		_ = s.RefreshGeoIP(ctx, tid)
+	}
+}

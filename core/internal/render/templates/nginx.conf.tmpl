@@ -1,0 +1,240 @@
+# Rendered by rpm-core for revision {{.Revision}}. Do not edit on the node.
+#
+# Self-contained: `nginx -t -p <prefix> -c <prefix>/nginx.conf` validates this
+# without touching the running server, which is how the reload agent gates every
+# activation.
+
+# The attachment must be the first directive. A module built for a different
+# nginx version is refused outright (src/core/ngx_module.c), so the proxy image
+# and this path move together.
+load_module {{.AttachmentModule}};
+{{- range .Modules }}
+load_module {{ . }};
+{{- end }}
+# NOTE: Alpine's /etc/nginx/modules/*.conf use prefix-RELATIVE load_module paths
+# ("modules/x.so"). Including them under a bundle prefix makes nginx look in
+# <bundle>/modules and fail at dlopen(), so modules are listed absolutely here.
+
+user nginx;
+worker_processes auto;
+pid /var/run/nginx.pid;
+
+events {
+    worker_connections 1024;
+}
+
+{{- if .CrowdSec.Enabled }}
+# The local API address and key reach njs through the environment. They are
+# NOT in the bundle: a bundle is rendered once per node and copied around on
+# every revision, and an API key does not belong in a file that travels.
+env CS_LAPI_URL;
+env CS_API_KEY;
+{{- end }}
+
+http {
+
+{{- if .TrafficOn }}
+
+    # ---- traffic shaping ----
+    #
+    # Connection counting is keyed on $server_name, so the limit is for
+    # the HOST, not for a client. That is what turns limit_rate -- which
+    # is per connection and therefore not a cap at all on its own -- into
+    # a real ceiling: rate x connections.
+    #
+    # One shared zone for every host. The limit itself lives on each
+    # server block, so a zone per host would buy nothing and cost memory.
+    limit_conn_zone $server_name zone=rpm_host_conn:4m;
+    # And one keyed on host plus client, for per-visitor limits.
+    limit_conn_zone $server_name$binary_remote_addr zone=rpm_ip_conn:8m;
+
+    # Both refusals answer 429, which has a styled page and tells a
+    # visitor to slow down rather than implying the site is broken. The
+    # nginx default for limit_conn is 503, which reads as an outage.
+    limit_conn_status 429;
+    limit_req_status 429;
+
+    # Request-rate zones carry their rate in the declaration, so these
+    # are per host and exist only for hosts that ask for one.
+{{- range .ReqZones }}
+    limit_req_zone $binary_remote_addr zone=rpm_req_{{ .ID }}:1m rate={{ .Rate }}r/s;
+{{- end }}
+{{- end }}
+
+    # Per-host request counts, for the rate that makes attack numbers
+    # comparable across weeks. Always on: a denominator that only exists
+    # when another feature is enabled is a denominator you cannot trust.
+    # type=number is required for incr(); without it every increment throws
+    # "shared dict is not a number dict" and the counters stay at zero.
+    # 8M, not 2M: each host now carries its request count plus a key per
+    # cache status and per latency bucket -- roughly sixteen entries
+    # instead of one. An evicting zone that is too small silently drops
+    # the oldest keys, so the symptom would be counters that quietly stop
+    # adding up rather than an error anyone could see.
+    js_shared_dict_zone zone=rpm_counters:8M type=number timeout=24h evict;
+    js_path /usr/share/nginx/njs/;
+    js_import counters from counters.js;
+{{- if .WAFAnywhere }}
+    # Our own page for a WAF refusal. The attachment writes a 274 KB
+    # vendor page from inside its own module, where error_page cannot
+    # reach it -- but it uses nginx's output chain, so a filter can.
+    js_import blockpage from blockpage.js;
+    # Holds the page between the header filter, which must set the
+    # length, and the body filter, which sends it.
+    js_var $rpm_block_body;
+{{- end }}
+    js_set $rpm_count counters.count;
+{{- if .CrowdSec.Enabled }}
+
+    # CrowdSec remediation. Decisions live in a shared dictionary refreshed on
+    # a timer, so a check costs a dictionary lookup rather than a request to
+    # anything. It FAILS OPEN: if the local API is unreachable the cached
+    # decisions keep applying and new ones stop arriving, because a
+    # reputation layer that takes the site down when it breaks is worse than
+    # none.
+    js_shared_dict_zone zone=cs_decisions:{{ .CrowdSec.ZoneSize }} timeout={{ .CrowdSec.TTL }} evict;
+    js_import crowdsec from crowdsec.js;
+    js_set $cs_ban_raw crowdsec.banned;
+
+    # The global allowlist overrides a reputation ban, exactly as it
+    # overrides a country rule. Keyed "<allowlisted><banned>", so an
+    # allowlisted address is never refused by a decision it had no part in
+    # -- which is what makes a shared blocklist safe to trust.
+    map "$rpm_allowlisted$cs_ban_raw" $cs_ban {
+        default        "";
+        "~^0.+$"       "1";
+    }
+{{- end }}
+{{- if .GeoIPDatabase }}
+
+    # Country lookup. The variable is empty when an address is not in the
+    # database, which is treated as "unknown" rather than as any country: an
+    # allow-list must not admit an address it could not place.
+    geoip2 {{ .GeoIPDatabase }} {
+        auto_reload 12h;
+        $geoip2_country_code source=$remote_addr country iso_code;
+    }
+{{- end }}
+
+    # Addresses that bypass country rules and maintenance mode. The first
+    # thing a new rule blocks is usually the person who wrote it, so this
+    # exists to make that recoverable without shell access.
+    #
+    # Always defined, even when empty: a host referring to an undefined
+    # variable fails to load, and the list being empty is a normal state.
+    geo $rpm_allowlisted {
+        default 0;
+{{- range .GlobalAllowlist }}
+        {{ . }} 1;
+{{- end }}
+    }
+{{- if .TrustedProxies }}
+
+    # Only these may state a client's address on its behalf. Anything else is
+    # believed about itself only.
+    #
+    # NEVER widen this to 0.0.0.0/0: every address rule, country rule, rate
+    # limit and ban would become a suggestion, because a client could simply
+    # claim a different address.
+{{- range .TrustedProxies }}
+    set_real_ip_from {{ . }};
+{{- end }}
+    real_ip_header X-Forwarded-For;
+    real_ip_recursive on;
+{{- end }}
+{{- if .ACMEUpstream }}
+
+    # HTTP-01 challenges go to the control plane rather than being answered
+    # locally. Any proxy can then answer for any domain, which is what makes
+    # issuance work while a site sits on several proxies at once.
+    #
+    # NOT an upstream block. nginx resolves a server name there at
+    # CONFIGURATION LOAD time, so naming the control plane that way stops the
+    # proxy starting whenever the control plane is down -- turning a component
+    # that is only needed to CHANGE configuration into one needed to SERVE.
+    # A variable in proxy_pass is resolved per request instead: the control
+    # plane being away costs a 502 on the challenge path and nothing else.
+    resolver {{ .Resolver }} valid=30s ipv6=off;
+    resolver_timeout 5s;
+{{- end }}
+    include       /etc/nginx/mime.types;
+    default_type  application/octet-stream;
+
+    # $request_id is the correlation key the debug console keys on. It is also
+    # returned to the client, so a support ticket can be traced to one request.
+    log_format rpm_json escape=json '{'
+        '"time":"$time_iso8601",'
+        '"request_id":"$request_id",'
+        '"remote_addr":"$remote_addr",'
+        '"host":"$host",'
+        '"method":"$request_method",'
+        '"uri":"$request_uri",'
+        '"status":$status,'
+        '"bytes":$body_bytes_sent,'
+        '"request_time":$request_time,'
+        '"upstream_time":"$upstream_response_time",'
+        '"cache":"$upstream_cache_status",'
+        '"c":"$rpm_count",'
+        '"user_agent":"$http_user_agent"'
+    '}';
+
+    access_log /var/log/nginx/access.log rpm_json;
+{{- if .CrowdSecLogs }}
+
+    # A SECOND access log, for CrowdSec's scenarios.
+    #
+    # They are parsers over log lines, and they read the standard
+    # combined format. Ours is JSON, which they do not parse at all --
+    # so a collection like crowdsecurity/nginx, switched on and loaded,
+    # read nothing and found nothing, and the panel showed only the
+    # community list as a source because that was the only thing
+    # producing decisions.
+    #
+    # Syslog, not a file: the engine is a different container from the
+    # proxy and there is more than one proxy. This carries nothing the
+    # JSON log does not already carry; it is the same requests in a
+    # shape somebody else's parser understands.
+    access_log syslog:server={{ .CrowdSecLogs }},tag=nginx,severity=info combined;
+{{- end }}
+    error_log  /var/log/nginx/error.log warn;
+
+    # Absolute, because everything unqualified resolves against the bundle
+    # prefix, which nginx workers cannot write to.
+    client_body_temp_path /var/cache/nginx/client_temp;
+    proxy_temp_path       /var/cache/nginx/proxy_temp;
+    fastcgi_temp_path     /var/cache/nginx/fastcgi_temp;
+    uwsgi_temp_path       /var/cache/nginx/uwsgi_temp;
+    scgi_temp_path        /var/cache/nginx/scgi_temp;
+
+    sendfile on;
+    tcp_nopush on;
+    keepalive_timeout 65;
+    server_tokens off;
+
+{{- range .CacheZones }}
+    # One declaration per ZONE, not per host. Two hosts sharing a profile
+    # used to emit this path twice and nginx refused the whole file.
+    proxy_cache_path /var/cache/nginx/rpm/{{ .Name }} levels=1:2
+                     keys_zone=rpm_{{ .Name }}:10m max_size=256m
+                     inactive=10m use_temp_path=off;
+{{- end }}
+
+    map $http_upgrade $rpm_connection_upgrade {
+        default upgrade;
+        ''      close;
+    }
+
+    include conf.d/*.conf;
+}
+{{- if .Streams }}
+
+# TCP/UDP streams. ngx_stream_module is a separate Alpine package and, like the
+# attachment, is loaded by absolute path because Alpine's own module conf files
+# use prefix-relative paths that break under a bundle prefix.
+stream {
+    log_format rpm_stream '$remote_addr [$time_iso8601] $protocol $status '
+                          '$bytes_sent $bytes_received $session_time';
+    access_log /var/log/nginx/stream.log rpm_stream;
+    include stream.d/*.conf;
+}
+{{- end }}

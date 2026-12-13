@@ -1,0 +1,76 @@
+{
+  "_comment": [
+    "Findings the codeql workflow will not fail on, each with the reason",
+    "it is not a bug. A finding is listed here only after being read in",
+    "the code -- a rule is never muted globally, and a path is never",
+    "listed without a justification somebody can check.",
+    "",
+    "Matching is on rule + file, not line, because lines move. That is",
+    "deliberately coarse: it means a NEW finding of an already-accepted",
+    "rule in an already-accepted file is also accepted. Keep the files",
+    "listed here few and keep reading them."
+  ],
+  "accepted": [
+    {
+      "rule": "go/log-injection",
+      "files": [
+        "proxy/agent/internal/server/server.go",
+        "core/internal/api/api.go"
+      ],
+      "reason": "Both loggers are slog.NewJSONHandler (core/cmd/rpm-core/main.go:330, proxy/agent/cmd/reload-agent/main.go:47). JSON encoding escapes CR and LF inside the string, so a user-chosen path or error cannot start a second log line. Verified by running the flagged call shape through that handler: the forged entry came out as one escaped field on one line."
+    },
+    {
+      "rule": "go/zipslip",
+      "files": [
+        "proxy/agent/internal/bundle/bundle.go"
+      ],
+      "reason": "The extractor rejects absolute paths and any name that is or starts with '..', joins under the destination, then re-checks containment with filepath.Rel, and its switch has a default that refuses every type except directory and regular file -- so symlink and hardlink entries, the usual way past such guards, never get written."
+    },
+    {
+      "rule": "go/path-injection",
+      "files": [
+        "proxy/agent/internal/bundle/bundle.go",
+        "core/internal/api/backupfile.go"
+      ],
+      "reason": "bundle.go as for go/zipslip above. backupfile.go takes filepath.Base of the supplied name, which leaves no separator to traverse with, then forces an 'rpm-' prefix and a '.backup' suffix, so the result is always a plain filename in the configured directory."
+    },
+    {
+      "rule": "go/weak-sensitive-data-hashing",
+      "files": [
+        "core/internal/render/render.go"
+      ],
+      "reason": "SHA-256 over the rendered bundle's paths and bodies, to detect whether a bundle changed. It is a content digest, not stored authentication material, and SHA-256 is the right choice for it. The query fires because key material is among the bytes being digested."
+    },
+    {
+      "rule": "go/request-forgery",
+      "files": [
+        "core/internal/health/check.go",
+        "core/internal/notify/notify.go"
+      ],
+      "reason": "Making a request to an address an administrator configured is what both of these are for: health.check probes the backend of a proxy host, and notify posts to the webhook the administrator entered. Neither address comes from an unauthenticated request. Treating this as SSRF would mean the product cannot do its job. Worth revisiting if either ever becomes settable by a non-admin role."
+    },
+    {
+      "rule": "go/disabled-certificate-check",
+      "files": [
+        "core/internal/health/check.go",
+        "core/internal/service/health.go"
+      ],
+      "reason": "The https health probe to a backend deliberately does not verify the certificate: backends routinely serve a self-signed or internal-CA certificate, and this probe asks whether the backend is answering, not whether it is trusted. It carries no credentials and its result is a latency and a status code. The trust decision for backend TLS is the proxy's, and is configured separately."
+    },
+    {
+      "rule": "go/email-injection",
+      "files": [
+        "core/internal/notify/email.go"
+      ],
+      "reason": "An alert's body carries the event -- the host, the detail, the rule that fired -- so untrusted text reaching the message is the feature. What matters is that it cannot leave the body. The recipient is parsed with mail.ParseAddress before it reaches the envelope or the To: header, header values have CR and LF stripped, the headers are closed before any event data is written, and dotStuff doubles the leading dot of every line so the DATA section cannot be ended early. The query fired here first and was right to: following it found that the previous dot-stuffing missed two dot-only lines in a row."
+    },
+    {
+      "rule": "go/request-forgery",
+      "files": [
+        "core/internal/nodeclient/client.go",
+        "core/internal/api/nodes.go"
+      ],
+      "reason": "Enrolling a proxy frontend. The control plane fetches the agent address an operator types when adding or testing one; the request is issued in nodeclient, which is where the rule reports it. Reaching an operator-supplied address IS the feature -- a fleet is mostly private addresses, so refusing RFC1918 would refuse most real deployments. What is refused instead is link-local (169.254.0.0/16 and fe80::/10) by store.refuseLinkLocal, which resolves names rather than trusting them: no agent lives there, and that range holds the cloud metadata endpoint on every major provider. Both the create path and the test endpoint validate before any request is made, and both require settings.write, so the caller is already an administrator of this installation."
+    }
+  ]
+}

@@ -1,0 +1,18 @@
+# 404 host {{.ID}}
+server {
+    listen {{ if .Certificate }}443 ssl{{ if .HTTP2 }}; http2 on{{ end }}{{ else }}80{{ end }};
+    server_name {{ range $i, $d := .Domains }}{{if $i}} {{end}}{{$d}}{{ end }};
+{{- if .Certificate }}
+    ssl_certificate     {{ .Certificate.CertPath }};
+    ssl_certificate_key {{ .Certificate.KeyPath }};
+{{- if .HSTS }}
+    add_header Strict-Transport-Security "max-age=63072000{{ if .HSTSSubdomains }}; includeSubDomains{{ end }}; preload" always;
+{{- end }}
+{{- end }}
+    access_log off;
+    return 404;
+{{- if .AdvancedConfig }}
+
+{{ .AdvancedConfig }}
+{{- end }}
+}

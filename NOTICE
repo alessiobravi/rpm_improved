@@ -1,0 +1,51 @@
+RPM Improved — Reverse Proxy Manager Improved
+Copyright (c) 2026 Alessio Bravi
+
+This product includes work derived from the following projects.
+
+-------------------------------------------------------------------------------
+NginxProxyManager (https://github.com/NginxProxyManager/nginx-proxy-manager)
+Licensed under the MIT License.
+
+Portions of core/templates/ are derived from NPM's nginx configuration
+templates. The DNS-01 providers in core/internal/acme/dns are written from each
+vendor's own API documentation and RFC 2136; no NPM or lego code is used. Database schema concepts for host, access-list and certificate records
+are informed by NPM's schema.
+
+-------------------------------------------------------------------------------
+open-appsec attachment (https://github.com/openappsec/attachment)
+Licensed under the Apache License 2.0.
+
+Compiled from source at build time into the rpm-proxy image as
+ngx_cp_attachment_module.so. Not redistributed as source in this repository.
+
+-------------------------------------------------------------------------------
+-------------------------------------------------------------------------------
+CrowdSec (https://github.com/crowdsecurity/crowdsec)
+Licensed under the MIT License.
+
+The security engine, shipped as the rpm-crowdsec image and built from
+distribution packages rather than a third-party application image. It
+parses this proxy's access logs, decides on bans, and answers the
+proxy's remediation queries.
+
+CrowdSec Hub content (https://github.com/crowdsecurity/hub)
+Licensed under the MIT License.
+
+Parsers, scenarios and collections are downloaded from the Hub at
+runtime by the installation itself, not redistributed here. The ones a
+reverse proxy can feed are offered in the interface, among them
+crowdsecurity/nginx, crowdsecurity/base-http-scenarios and
+crowdsecurity/appsec-default.
+
+OWASP CRS, as packaged by CrowdSec (crowdsecurity/crs)
+Licensed under the Apache License 2.0.
+
+The Core Rule Set is what inspects request bodies when a site is set
+to CrowdSec AppSec. It is installed from the Hub at runtime. Rule
+exemptions written in this panel are rendered as an overlay beside it
+rather than as edits to it.
+
+nginx (https://nginx.org) — BSD 2-Clause.
+lego (https://github.com/go-acme/lego) — MIT.
+Used as dependencies or base images; see their own license texts.

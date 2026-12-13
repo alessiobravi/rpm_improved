@@ -1,0 +1,552 @@
+# proxy host {{.ID}}: {{ range $i, $d := .Domains }}{{if $i}}, {{end}}{{$d}}{{ end }}
+{{- if eq .Upstream.BalanceMethod "sticky" }}
+{{- if .Upstream.StickyCookie }}
+# Affinity on the application's OWN cookie. Nothing extra is set: the
+# session already has an identifier, and a second cookie is a second
+# thing to expire, leak and explain.
+#
+# A request arriving before that cookie exists -- the first one, or a
+# client that dropped it -- hashes on the request id, which is unique per
+# request, so it lands anywhere. That is correct: there is no session to
+# be sticky to yet.
+map $cookie_{{ .Upstream.StickyCookie }} $rpm_aff_{{ .ID }} {
+    default    $request_id;
+    "~.+"      $cookie_{{ .Upstream.StickyCookie }};
+}
+{{- else }}
+# Affinity on a cookie the proxy issues.
+#
+# Keyed on a cookie rather than the client address on purpose. ip_hash
+# sends everyone behind one NAT to a single backend, and moves a phone to
+# a different backend the moment it changes network -- mid-checkout, as
+# far as the application is concerned. A cookie follows the session.
+map $cookie_rpm_aff_{{ .ID }} $rpm_aff_{{ .ID }} {
+    default    $request_id;
+    "~.+"      $cookie_rpm_aff_{{ .ID }};
+}
+# Sent only when the visitor does not already have one: an empty value
+# makes nginx skip add_header entirely, so a returning visitor gets no
+# redundant Set-Cookie on every single response.
+map $cookie_rpm_aff_{{ .ID }} $rpm_aff_set_{{ .ID }} {
+    default    "rpm_aff_{{ .ID }}=$request_id; Path=/; HttpOnly; SameSite=Lax{{ if .SSLForced }}; Secure{{ end }}";
+    "~.+"      "";
+}
+{{- end }}
+{{- end }}
+
+upstream rpm_up_{{.ID}} {
+{{- if eq .Upstream.BalanceMethod "least_conn" }}
+    least_conn;
+{{- else if eq .Upstream.BalanceMethod "ip_hash" }}
+    ip_hash;
+{{- else if eq .Upstream.BalanceMethod "sticky" }}
+    # consistent is what makes the pool changeable. Without it, adding or
+    # removing one backend rehashes EVERY session; with it, roughly 1/N
+    # move and the rest stay where they are.
+    hash $rpm_aff_{{ .ID }} consistent;
+{{- end }}
+{{- range .Upstream.Servers }}
+{{- if .Down }}
+    # taken out of rotation from the panel; the row is kept so its settings are not lost
+    server {{ .Host }}:{{ .Port }} down;
+{{- else }}
+    server {{ .Host }}:{{ .Port }} weight={{ .Weight }}{{ if .Backup }} backup{{ end }} max_fails={{ $.Upstream.MaxFails }} fail_timeout={{ $.Upstream.FailTimeoutS }}s;
+{{- end }}
+{{- end }}
+    keepalive {{ .Upstream.Keepalive }};
+}
+{{- range .Locations }}
+
+# {{ .Path }} routes to its own pool, with the same failover the site has.
+# A path pinned to one machine goes down by itself while the rest of the
+# site stays up around it, which hides the outage rather than showing it.
+upstream rpm_loc_{{ .ID }} {
+{{- if eq .Upstream.BalanceMethod "least_conn" }}
+    least_conn;
+{{- else if eq .Upstream.BalanceMethod "ip_hash" }}
+    ip_hash;
+{{- else if eq .Upstream.BalanceMethod "sticky" }}
+    hash $rpm_aff_loc_{{ .ID }} consistent;
+{{- end }}
+{{- range .Upstream.Servers }}
+{{- if .Down }}
+    server {{ .Host }}:{{ .Port }} down;
+{{- else }}
+    server {{ .Host }}:{{ .Port }} weight={{ .Weight }}{{ if .Backup }} backup{{ end }} max_fails={{ $.Upstream.MaxFails }} fail_timeout={{ $.Upstream.FailTimeoutS }}s;
+{{- end }}
+{{- end }}
+    keepalive {{ .Upstream.Keepalive }};
+}
+{{- if eq .Upstream.BalanceMethod "sticky" }}
+map $cookie_rpmaffloc{{ .ID }} $rpm_aff_loc_{{ .ID }} {
+    ""      $remote_addr;
+    default $cookie_rpmaffloc{{ .ID }};
+}
+{{- end }}
+{{- end }}
+
+{{- if .GeoOn }}
+
+# Does this request come from one of the listed countries?
+# An address the database cannot place yields an empty code, which matches
+# neither list -- so an allow-list never admits an address it could not place.
+map $geoip2_country_code $rpm_geo_hit_{{ .ID }} {
+    default 0;
+{{- range .Countries }}
+    {{ . }} 1;
+{{- end }}
+}
+
+# Combine with the allowlist. Keyed "<allowlisted><hit>", so an allowlisted
+# address is never blocked whatever the country says.
+map "$rpm_allowlisted$rpm_geo_hit_{{ .ID }}" $rpm_geo_block_{{ .ID }} {
+    default 0;
+{{- if eq .CountryMode "block" }}
+    "01" 1;
+{{- else }}
+    "00" 1;
+{{- end }}
+}
+{{- end }}
+
+{{- if and .Certificate .SSLForced }}
+
+# ssl_forced: plain HTTP is redirected rather than served. The ACME challenge
+# path stays on HTTP, otherwise renewal cannot complete.
+server {
+    listen 80;
+    server_name {{ range $i, $d := .Domains }}{{if $i}} {{end}}{{$d}}{{ end }};
+{{- if $.ACMEUpstream }}
+    location ^~ /.well-known/acme-challenge/ {
+        set $rpm_acme "http://{{ $.ACMEUpstream }}";
+        proxy_pass $rpm_acme;
+        proxy_set_header Host $host;
+    }
+{{- end }}
+    location / { return 301 https://$host$request_uri; }
+}
+{{- end }}
+
+server {
+{{- if .Certificate }}
+    listen 443 ssl;
+{{- if .HTTP2 }}
+    http2 on;
+{{- end }}
+{{- if .HTTP3 }}
+    listen 443 quic reuseport;
+    http3 on;
+    add_header Alt-Svc 'h3=":443"; ma=86400' always;
+{{- end }}
+{{- if not .SSLForced }}
+    listen {{ .ListenPort }};
+{{- end }}
+{{- else }}
+    listen {{ .ListenPort }};
+{{- end }}
+    server_name {{ range $i, $d := .Domains }}{{if $i}} {{end}}{{$d}}{{ end }};
+{{- if $.ACMEUpstream }}
+
+    # Answerable on plain HTTP whether or not this host has a certificate yet.
+    # Without it the first certificate could never be issued: the path that
+    # proves ownership would not be served until a certificate already existed.
+    location ^~ /.well-known/acme-challenge/ {
+        set $rpm_acme "http://{{ $.ACMEUpstream }}";
+        proxy_pass $rpm_acme;
+        proxy_set_header Host $host;
+    }
+{{- end }}
+
+{{- if .MaintenanceOn }}
+
+    # Maintenance mode. The allowlist still gets through, so whoever turned it
+    # on can check the site before turning it off again.
+    #
+    # A server-level `if` with nothing but `return` is one of the few uses of
+    # `if` that is safe in nginx. A second `location /` would be a duplicate
+    # of the real one below and nginx would refuse the whole configuration.
+    # The page is a FILE, not an inline return. "return 503" inside a handler
+    # for 503 is a recursion nginx breaks by sending an empty body, so the
+    # visitor gets a blank page instead of the message.
+    error_page 503 /__rpm_maintenance;
+    location = /__rpm_maintenance {
+        internal;
+        alias /var/lib/rpm/current/pages/maintenance-{{ .ID }}.html;
+        default_type text/html;
+        add_header Retry-After 3600 always;
+    }
+{{- end }}
+{{- if $.BlockPage }}
+
+    # Our own refusal page. open-appsec answers a block with a bare 403 --
+    # no body, no identifier -- so a visitor who was wrongly stopped has
+    # nothing to quote and nobody can look the request up. This replaces it
+    # with a page carrying $request_id, which is in the access log.
+    #
+    # proxy_intercept_errors is deliberately NOT set: that would also
+    # replace a 403 the BACKEND meant to send, and an application's own
+    # permission page is not ours to overwrite.
+    # A FILE, not an inline return. "return 403" inside a handler for 403
+    # is a recursion nginx breaks by sending an empty body -- the same trap
+    # the maintenance page hit, and it looks identical to working.
+    error_page 403 /__rpm_refused;
+    location = /__rpm_refused {
+        internal;
+        alias /var/lib/rpm/current/pages/refused.html;
+        default_type text/html;
+        # The page prints the incident id with a server-side include. Without
+        # ssi on, the directive is served to the visitor as a literal HTML
+        # comment and the reference silently disappears.
+        ssi on;
+        add_header X-Request-ID $request_id always;
+        add_header Cache-Control "no-store" always;
+    }
+
+    # Every other code a visitor can land on. Without these they meet
+    # nginx's built-in page: one line of text over a horizontal rule and
+    # the server name, which is the page most people actually saw.
+    #
+    # Each is a FILE and each is `internal`. "return 404" inside a handler
+    # for 404 is a recursion nginx breaks by sending an empty body -- the
+    # trap the maintenance and refusal pages both hit, and it looks
+    # identical to working.
+    #
+    # proxy_intercept_errors stays off, so a 404 the BACKEND meant to send
+    # is still the backend's own. These replace the ones NGINX generates.
+{{- range $code := $.ErrorCodes }}
+    error_page {{ $code }} /__rpm_e{{ $code }};
+    location = /__rpm_e{{ $code }} {
+        internal;
+        alias /var/lib/rpm/current/pages/error-{{ $code }}.html;
+        default_type text/html;
+        ssi on;
+        add_header X-Request-ID $request_id always;
+        add_header Cache-Control "no-store" always;
+    }
+{{- end }}
+{{- end }}
+{{- if .Certificate }}
+    ssl_certificate     {{ .Certificate.CertPath }};
+    ssl_certificate_key {{ .Certificate.KeyPath }};
+{{- if .ClientCert }}
+
+    # Mutual TLS. The strongest control here: an address can be spoofed
+    # and a password can be pasted into a chat window, but a client
+    # certificate proves possession of a key.
+    ssl_client_certificate {{ .ClientCert.CAPath }};
+    ssl_verify_client      {{ if eq .ClientCert.Mode "on" }}on{{ else }}optional{{ end }};
+    ssl_verify_depth       {{ .ClientCert.Depth }};
+{{- if .ClientCert.CRLPath }}
+    ssl_crl                {{ .ClientCert.CRLPath }};
+{{- end }}
+{{- end }}
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_session_cache shared:SSL:10m;
+    ssl_session_timeout 1d;
+    ssl_session_tickets off;
+{{- if .HSTS }}
+    add_header Strict-Transport-Security "max-age=63072000{{ if .HSTSSubdomains }}; includeSubDomains{{ end }}; preload" always;
+{{- end }}
+{{- end }}
+
+    client_max_body_size {{ .ClientMaxBodySize }};
+    add_header X-Request-ID   $request_id            always;
+    add_header X-Cache-Status $upstream_cache_status always;
+
+{{- if .BlockExploits }}
+    location ~* "(eval\()|(base64_)|(\[|\%5B)" { return 403; }
+{{- end }}
+
+
+{{- if and .CrowdSecOn .CSSkipPaths }}
+    # Paths where the reputation check does not run.
+    #
+    # Coarser than an exemption, which stops one rule: this stops the
+    # check. It is here for what an exemption cannot reach -- a health
+    # endpoint polled from an address that collects bans earned by
+    # other people's traffic.
+    #
+    # Scoped to THIS host, which is the difference from the blunt
+    # instrument it replaces: an exclusion matched on the path alone
+    # would turn the check off for that path on every site.
+{{- range .CSSkipPaths }}
+    location ^~ {{ . | printf "%q" }} {
+        proxy_pass {{ $.Scheme }}://rpm_up_{{ $.ID }};
+        proxy_http_version 1.1;
+        proxy_set_header Host              $host;
+        proxy_set_header X-Real-IP         $remote_addr;
+        proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+{{- end }}
+{{- end }}
+{{- if .AppSecOn }}
+    # Inband inspection. CrowdSec answers 200 to serve and 403 to
+    # refuse, which is already auth_request's contract -- and js_set
+    # cannot do this, because it has to answer synchronously and this
+    # is a subrequest.
+    #
+    # No body on this path: auth_request cannot carry one. nginx has
+    # not read the body by the access phase -- measured, not assumed:
+    #   appsec-probe parent=yes buf=undef text=undef var=undef
+    # An njs handler here could not reach it either, and dropped the
+    # client's headers on the way, which made the engine alert on a
+    # missing User-Agent. The body goes via the mirror below.
+    #
+    # Unreachable engine means the request is SERVED, matching what
+    # crowdsec.js already does for its own lookups: never refuse
+    # traffic because our own check failed.
+    location = /_rpm_appsec {
+        internal;
+        proxy_pass                http://{{ .AppSecEndpoint }}/;
+        proxy_pass_request_body   off;
+        # Zero, not absent: CRS matches 920180 "POST without
+        # Content-Length or Transfer-Encoding" on a POST that declares
+        # no length, and an empty value removes the header entirely.
+        # That scored every POST through an inspected host, which is
+        # our own plumbing earning a visitor a ban.
+        proxy_set_header          Content-Length "0";
+        proxy_set_header          X-Crowdsec-Appsec-Api-Key {{ .AppSecKey | printf "%q" }};
+        proxy_set_header          X-Crowdsec-Appsec-Ip      $remote_addr;
+        proxy_set_header          X-Crowdsec-Appsec-Uri     $request_uri;
+        proxy_set_header          X-Crowdsec-Appsec-Host    $host;
+        proxy_set_header          X-Crowdsec-Appsec-Verb    $request_method;
+        # The visitor's own user agent, on the protocol's OWN header.
+        # The plain User-Agent of this subrequest is the proxy's, not
+        # the visitor's, so the engine rebuilds the request with no
+        # user agent at all and matches experimental-no-user-agent on
+        # every single request -- score a real client never earned,
+        # and a ban it did not deserve. Measured before and after.
+        proxy_set_header          X-Crowdsec-Appsec-User-Agent $http_user_agent;
+        proxy_connect_timeout     2s;
+        proxy_read_timeout        2s;
+    }
+
+    # The body, for the rules that need it.
+    #
+    # auth_request above cannot carry one: nginx has not read the body
+    # by the access phase, measured rather than assumed. mirror can,
+    # and out-of-band scoring is asynchronous by nature -- CRS does
+    # not refuse a request, it scores it and a scenario bans the
+    # address afterwards, which is exactly how a legitimate client
+    # earns a ban from one API call.
+    #
+    # So the inline verdict comes from auth_request and the body
+    # reaches the engine here. The visitor waits for neither.
+    location = /_rpm_appsec_mirror {
+        internal;
+        proxy_pass                http://{{ .AppSecEndpoint }}/;
+        proxy_method              POST;
+        proxy_set_header          X-Crowdsec-Appsec-Api-Key {{ .AppSecKey | printf "%q" }};
+        proxy_set_header          X-Crowdsec-Appsec-Ip      $remote_addr;
+        proxy_set_header          X-Crowdsec-Appsec-Uri     $request_uri;
+        proxy_set_header          X-Crowdsec-Appsec-Host    $host;
+        proxy_set_header          X-Crowdsec-Appsec-Verb    $request_method;
+        # The visitor's own user agent, on the protocol's OWN header.
+        # The plain User-Agent of this subrequest is the proxy's, not
+        # the visitor's, so the engine rebuilds the request with no
+        # user agent at all and matches experimental-no-user-agent on
+        # every single request -- score a real client never earned,
+        # and a ban it did not deserve. Measured before and after.
+        proxy_set_header          X-Crowdsec-Appsec-User-Agent $http_user_agent;
+        proxy_connect_timeout     2s;
+        proxy_read_timeout        2s;
+    }
+
+    # Where the handler above sends it. Separate, because njs makes
+{{- end }}
+{{- range .Locations }}
+
+    # Routed path. nginx picks the longest matching prefix regardless of
+    # order, and an exact match beats every prefix, so these do not have
+    # to be sorted to behave -- but they are, longest first, so the file
+    # reads the way the matching works.
+    location {{ if eq .MatchType "exact" }}= {{ else if eq .MatchType "regex" }}~ {{ end }}{{ .Path }} {
+{{- if $.CrowdSecOn }}
+        if ($cs_ban) { return 403; }
+{{- if $.AppSecOn }}
+        auth_request /_rpm_appsec;
+        mirror /_rpm_appsec_mirror;
+        mirror_request_body on;
+{{- end }}
+{{- end }}
+{{- if $.MaintenanceOn }}
+        if ($rpm_allowlisted = 0) { return 503; }
+{{- end }}
+        proxy_pass {{ .Scheme }}://rpm_loc_{{ .ID }};
+        proxy_http_version 1.1;
+        proxy_set_header Host              $host;
+        proxy_set_header X-Real-IP         $remote_addr;
+        proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Request-ID      $request_id;
+{{- if .Websockets }}
+        proxy_set_header Upgrade           $http_upgrade;
+        proxy_set_header Connection        $rpm_connection_upgrade;
+{{- end }}
+        proxy_next_upstream error timeout http_502 http_503 http_504;
+        proxy_next_upstream_tries   {{ len .Upstream.Servers }};
+        proxy_next_upstream_timeout 0;
+        proxy_connect_timeout       {{ .Upstream.ConnectTimeoutS }}s;
+{{- if and (eq .Upstream.BalanceMethod "sticky") (not .Upstream.StickyCookie) }}
+        add_header Set-Cookie "rpmaffloc{{ .ID }}=$remote_addr; Path={{ .Path }}; HttpOnly; SameSite=Lax{{ if $.Certificate }}; Secure{{ end }}" always;
+        # Re-emitted: a location that sets any header discards every one
+        # inherited from the server block. See ADR-017 -- this deleted
+        # HSTS from live responses once already.
+{{- if and $.Certificate $.HSTS }}
+        add_header Strict-Transport-Security "max-age=63072000{{ if $.HSTSSubdomains }}; includeSubDomains{{ end }}; preload" always;
+{{- end }}
+        add_header X-Request-ID   $request_id            always;
+        add_header X-Cache-Status $upstream_cache_status always;
+{{- end }}
+{{- if .Advanced }}
+{{ .Advanced }}
+{{- end }}
+    }
+{{- end }}
+
+    location / {
+{{- if and (ne .WAF.Mode "") (ne .WAF.Mode "inactive") }}
+        # Replace the attachment's vendor page with ours. The filters
+        # pass everything else through untouched; see blockpage.js.
+        js_header_filter blockpage.header;
+        js_body_filter   blockpage.body;
+{{- end }}
+{{- if $.CrowdSecOn }}
+        # Reputation first: a banned address should not reach the WAF, the
+        # cache or the backend. Checked HERE, not at server level, because
+        # error_page is resolved in a location context -- a server-level
+        # return sends nginx's bare 403 and our page never appears.
+        if ($cs_ban) { return 403; }
+{{- if $.AppSecOn }}
+        auth_request /_rpm_appsec;
+        mirror /_rpm_appsec_mirror;
+        mirror_request_body on;
+{{- end }}
+{{- end }}
+{{- if .GeoOn }}
+        # Country rule: {{ .CountryMode }} {{ range $i, $c := .Countries }}{{if $i}} {{end}}{{$c}}{{ end }}
+        if ($rpm_geo_block_{{ .ID }}) { return 403; }
+{{- end }}
+{{- if .MaintenanceOn }}
+        # Checked here rather than at server level: error_page is resolved in
+        # a location context, so a server-level return sends nginx's own bare
+        # 503 and the operator's message never reaches the visitor.
+        if ($rpm_allowlisted = 0) { return 503; }
+{{- end }}
+{{- if .Traffic }}
+        # ---- traffic shaping ----
+{{- if gt .Traffic.MaxConnections 0 }}
+        # The host's own ceiling: this many connections at once, across
+        # every client. Paired with limit_rate below, it is what bounds
+        # this host's bandwidth rather than one visitor's.
+        limit_conn rpm_host_conn {{ .Traffic.MaxConnections }};
+{{- end }}
+{{- if gt .Traffic.ConnectionsPerIP 0 }}
+        # One client's share, so a single visitor cannot occupy the
+        # host's whole allowance and lock everyone else out.
+        limit_conn rpm_ip_conn {{ .Traffic.ConnectionsPerIP }};
+{{- end }}
+{{- if gt .Traffic.RateKBps 0 }}
+{{- if gt .Traffic.BurstKB 0 }}
+        # Full speed for the first {{ .Traffic.BurstKB }} KB, then shaped.
+        # Without this a shaped site feels broken: the HTML, the CSS and
+        # every small asset crawl, and the page is blank for seconds.
+        limit_rate_after {{ .Traffic.BurstKB }}k;
+{{- end }}
+        limit_rate {{ .Traffic.RateKBps }}k;
+{{- end }}
+{{- if gt .Traffic.RequestsPerSecond 0 }}
+        limit_req zone=rpm_req_{{ .ID }}{{ if gt .Traffic.RequestBurst 0 }} burst={{ .Traffic.RequestBurst }}{{ end }}{{ if .Traffic.RequestNoDelay }} nodelay{{ end }};
+{{- end }}
+{{- end }}
+{{- if .AccessList }}
+{{ .AccessListSnippet }}
+{{- end }}
+{{- if .Cache }}
+    # Purge, reachable only from the proxy itself. The agent calls it on
+    # the control plane's behalf; nothing from outside can empty a cache,
+    # which would otherwise be a free way to make every request expensive.
+    location ~ /__rpm_purge(/.*) {
+        allow 127.0.0.1;
+        allow ::1;
+        deny all;
+        proxy_cache_purge rpm_{{ .Cache.Name }} "$scheme$request_method$host$1";
+    }
+{{- end }}
+{{- if .Cache }}
+        proxy_cache                   rpm_{{ .Cache.Name }};
+        proxy_cache_valid             200 {{ .Cache.Valid200S }}s;
+        proxy_cache_key               "$scheme$request_method$host$request_uri";
+{{- if .Cache.StaleWhileRevalidate }}
+        proxy_cache_background_update on;
+        proxy_cache_use_stale         updating error timeout;
+{{- end }}
+{{- end }}
+        proxy_pass {{ .Scheme }}://rpm_up_{{ .ID }};
+        proxy_http_version 1.1;
+{{- if .Websockets }}
+        proxy_set_header Upgrade    $http_upgrade;
+        proxy_set_header Connection $rpm_connection_upgrade;
+{{- end }}
+        proxy_set_header Host              $host;
+        proxy_set_header X-Real-IP         $remote_addr;
+        proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto {{ if .TrustForwardedProto }}$http_x_forwarded_proto{{ else }}$scheme{{ end }};
+        proxy_set_header X-Request-ID      $request_id;
+
+        # What happens when a backend fails mid-request.
+        #
+        # nginx's default retries only on a connection error or timeout,
+        # so a backend answering 502 or 503 -- an application that is up
+        # but broken, which is the common case -- is passed straight to
+        # the visitor even when a healthy backend is sitting there. With
+        # three backends and two down, measured here, 16 of 20 requests
+        # failed before this was set.
+        proxy_next_upstream error timeout http_502 http_503 http_504;
+        # Bounded. Unlimited retries let one bad request walk the entire
+        # pool, turning a single slow backend into load on all of them.
+        proxy_next_upstream_tries   {{ .NextUpstreamTries }};
+        # Zero, deliberately. A budget for the WHOLE retry sequence that
+        # equals one connect timeout means the first dead backend spends
+        # all of it and the healthy ones are never reached -- which is
+        # precisely the failure this exists to prevent. The sequence is
+        # bounded by _tries above instead, so the worst case is the pool
+        # size times the connect timeout and cannot loop.
+        proxy_next_upstream_timeout 0;
+        # One attempt. A stopped host does not refuse a connection, it
+        # swallows it, so this is what decides how fast failover is.
+        proxy_connect_timeout       {{ .Upstream.ConnectTimeoutS }}s;
+{{- if and (eq .Upstream.BalanceMethod "sticky") (not .Upstream.StickyCookie) }}
+        # always: a visitor whose first response is a 302 or a 404 still
+        # needs the cookie, or they are re-balanced on every request.
+        add_header Set-Cookie $rpm_aff_set_{{ .ID }} always;
+        # RE-EMITTED, not inherited. nginx's add_header does not add to
+        # the headers from the enclosing server block -- a location that
+        # sets ANY header DISCARDS all of them. Setting the affinity
+        # cookie here silently removed Strict-Transport-Security from
+        # every normal response, which is a security header deleted by a
+        # feature that looks unrelated. Measured: HSTS was absent from a
+        # live HTTPS response until this was added.
+{{- if and .Certificate .HSTS }}
+        add_header Strict-Transport-Security "max-age=63072000{{ if .HSTSSubdomains }}; includeSubDomains{{ end }}; preload" always;
+{{- end }}
+        add_header X-Request-ID   $request_id            always;
+        add_header X-Cache-Status $upstream_cache_status always;
+{{- end }}
+{{- if .ClientCert }}
+        # What the backend needs to decide for itself. Sent on EVERY
+        # request, including unverified ones: a header that is present or
+        # absent is one a backend forgets to check, while "NONE" and
+        # "FAILED" are values it has to handle on purpose.
+        proxy_set_header X-Client-Verify   $ssl_client_verify;
+        proxy_set_header X-Client-DN       $ssl_client_s_dn;
+        proxy_set_header X-Client-Serial   $ssl_client_serial;
+{{- end }}
+    }
+{{- if .AdvancedConfig }}
+
+    # operator-supplied advanced configuration
+{{ .AdvancedConfig }}
+{{- end }}
+}

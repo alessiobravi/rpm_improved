@@ -1,0 +1,13 @@
+# Every change needs the maintainer's review.
+#
+# This only has teeth when the branch rule for `main` requires review
+# from code owners; the file alone requests it and nothing more.
+* @alessiobravi
+
+# The parts where a mistake is not visible in review output: what runs
+# in CI with a token, what the proxies are told to do, and what the
+# schema does to data that is already there.
+/.github/          @alessiobravi
+/core/internal/render/  @alessiobravi
+/core/internal/store/migrations/  @alessiobravi
+/deploy/           @alessiobravi

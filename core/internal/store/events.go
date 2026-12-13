@@ -1,0 +1,326 @@
+package store
+
+import (
+	"context"
+	"encoding/json"
+	"net"
+	"net/url"
+	"strings"
+	"sync"
+	"time"
+)
+
+type WAFEventIn struct {
+	At         time.Time
+	NodeID     *int64
+	AgentID    string
+	Host       string
+	SourceIP   string
+	Method     string
+	URI        string
+	Action     string
+	Severity   string
+	Confidence string
+	AttackType string
+	Matched    string
+	EventID    string
+	Sample     string
+	Location   string
+	Rule       string
+	Practice   string
+	Threat     int
+	Raw        json.RawMessage
+}
+
+// InsertWAFEvent stores the event and updates the daily rollup in one
+// statement each. The rollup is written as events arrive so "attacks per day"
+// never has to scan the whole table, and so raw events can be pruned later
+// without losing the history that answers "did the change help?".
+func (s *Store) InsertWAFEvent(ctx context.Context, tenant int64, e WAFEventIn) error {
+	// Our own loopback traffic, from the node's internal listener. Still
+	// recorded, because anything arriving there is worth seeing, but never
+	// counted as an attack on a site: it was not aimed at one.
+	internal := strings.HasPrefix(e.URI, "/__rpm/probe")
+
+	var hostID *int64
+	// Resolve the domain to a host. An event for a name this panel does not
+	// manage is still worth keeping -- it is often the first sign that
+	// something is pointed here that should not be.
+	if e.Host != "" {
+		var id int64
+		if err := s.Pool.QueryRow(ctx, `
+			SELECT id FROM proxy_host
+			WHERE tenant_id=$1 AND $2 = ANY(domains) LIMIT 1`, tenant, e.Host).Scan(&id); err == nil {
+			hostID = &id
+		}
+	}
+	// The sender's address is the open-appsec agent's, not the proxy's,
+	// so fall back to the agent id the event carries.
+	nodeID := e.NodeID
+	if nodeID == nil {
+		nodeID = s.NodeForAgent(ctx, tenant, e.AgentID, hostID)
+	}
+
+	if _, err := s.Pool.Exec(ctx, `
+		INSERT INTO waf_event (tenant_id, at, node_id, host, proxy_host_id, source_ip,
+		                       method, uri, action, severity, confidence, attack_type,
+		                       matched, event_id, raw, internal,
+		                       matched_sample, matched_location, rule_name,
+		                       practice_name, threat_level, agent_id)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)`,
+		tenant, e.At, nodeID, e.Host, hostID, e.SourceIP, e.Method, e.URI,
+		e.Action, e.Severity, e.Confidence, e.AttackType, e.Matched, e.EventID,
+		e.Raw, internal, e.Sample, e.Location, e.Rule, e.Practice, e.Threat,
+		agentOrNil(e.AgentID)); err != nil {
+		return err
+	}
+	if internal {
+		return nil
+	}
+	blocked, detected := 0, 1
+	if e.Action == "Prevent" {
+		blocked, detected = 1, 0
+	}
+	_, err := s.Pool.Exec(ctx, `
+		INSERT INTO waf_daily (tenant_id, day, proxy_host_id, blocked, detected)
+		VALUES ($1, $2::date, $3, $4, $5)
+		ON CONFLICT (tenant_id, day, proxy_host_id) DO UPDATE SET
+		  blocked = waf_daily.blocked + EXCLUDED.blocked,
+		  detected = waf_daily.detected + EXCLUDED.detected`,
+		tenant, e.At, hostID, blocked, detected)
+	return err
+}
+
+type WAFEvent struct {
+	ID         int64   `json:"id"`
+	At         string  `json:"at"`
+	Host       string  `json:"host"`
+	HostID     *int64  `json:"proxy_host_id"`
+	Node       *string `json:"node"`
+	SourceIP   string  `json:"source_ip"`
+	Method     string  `json:"method"`
+	URI        string  `json:"uri"`
+	Action     string  `json:"action"`
+	Severity   string  `json:"severity"`
+	Confidence string  `json:"confidence"`
+	AttackType string  `json:"attack_type"`
+	Matched    string  `json:"matched"`
+	EventID    string  `json:"event_id"`
+	Internal   bool    `json:"internal"`
+	Sample     string  `json:"matched_sample"`
+	Location   string  `json:"matched_location"`
+	Rule       string  `json:"rule_name"`
+	Practice   string  `json:"practice_name"`
+	Threat     int     `json:"threat_level"`
+}
+
+type EventFilter struct {
+	HostID   *int64
+	SourceIP string
+	EventID  string
+	Action   string
+	Limit    int
+	// IncludeInternal surfaces our own probes, which are hidden by default.
+	IncludeInternal bool
+}
+
+func (s *Store) WAFEvents(ctx context.Context, tenant int64, f EventFilter) ([]WAFEvent, error) {
+	if f.Limit <= 0 || f.Limit > 500 {
+		f.Limit = 100
+	}
+	rows, err := s.Pool.Query(ctx, `
+		SELECT e.id, to_char(e.at,'YYYY-MM-DD HH24:MI:SS'), e.host, e.proxy_host_id,
+		       n.name, e.source_ip, e.method, e.uri, e.action, e.severity,
+		       e.confidence, e.attack_type, e.matched, e.event_id, e.internal,
+		       e.matched_sample, e.matched_location, e.rule_name, e.practice_name, e.threat_level
+		FROM waf_event e LEFT JOIN node n ON n.id = e.node_id
+		WHERE e.tenant_id = $1
+		  AND ($7 OR NOT e.internal)
+		  AND ($2::bigint IS NULL OR e.proxy_host_id = $2)
+		  AND ($3 = '' OR e.source_ip = $3)
+		  AND ($4 = '' OR e.event_id = $4)
+		  AND ($5 = '' OR e.action = $5)
+		ORDER BY e.at DESC LIMIT $6`,
+		tenant, f.HostID, f.SourceIP, f.EventID, f.Action, f.Limit, f.IncludeInternal)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []WAFEvent{}
+	for rows.Next() {
+		var e WAFEvent
+		if err := rows.Scan(&e.ID, &e.At, &e.Host, &e.HostID, &e.Node, &e.SourceIP,
+			&e.Method, &e.URI, &e.Action, &e.Severity, &e.Confidence,
+			&e.AttackType, &e.Matched, &e.EventID, &e.Internal,
+			&e.Sample, &e.Location, &e.Rule, &e.Practice, &e.Threat); err != nil {
+			return nil, err
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
+type DayCount struct {
+	Day      string `json:"day"`
+	Blocked  int64  `json:"blocked"`
+	Detected int64  `json:"detected"`
+}
+
+func (s *Store) WAFDaily(ctx context.Context, tenant int64, hostID *int64, days int) ([]DayCount, error) {
+	if days <= 0 || days > 365 {
+		days = 30
+	}
+	// generate_series so days with no attacks appear as zero rather than
+	// vanishing -- a gap in a chart reads as "no data", which is a different
+	// claim from "nothing happened".
+	rows, err := s.Pool.Query(ctx, `
+		SELECT to_char(d.day,'YYYY-MM-DD'),
+		       COALESCE(sum(w.blocked),0), COALESCE(sum(w.detected),0)
+		FROM generate_series(current_date - ($3::int - 1), current_date, '1 day') AS d(day)
+		LEFT JOIN waf_daily w
+		  ON w.day = d.day AND w.tenant_id = $1
+		 AND ($2::bigint IS NULL OR w.proxy_host_id = $2)
+		GROUP BY d.day ORDER BY d.day`, tenant, hostID, days)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []DayCount{}
+	for rows.Next() {
+		var d DayCount
+		if err := rows.Scan(&d.Day, &d.Blocked, &d.Detected); err != nil {
+			return nil, err
+		}
+		out = append(out, d)
+	}
+	return out, rows.Err()
+}
+
+// NodeByAddress maps a reporting address back to a node, so an event can say
+// which proxy saw it.
+// nodeIPCache maps a resolved address to a node, so the lookup below
+// does not resolve every node on every event.
+var nodeIPCache sync.Map // string -> int64
+
+// NodeByAddress finds which proxy an event arrived from.
+//
+// Events arrive over syslog from the proxy's IP, while a node is
+// registered by the hostname its agent answers on — so matching the
+// literal string found nothing and every event was stored with no
+// proxy against it. The names are resolved and compared, which is
+// what they mean.
+func (s *Store) NodeByAddress(ctx context.Context, tenant int64, ip string) *int64 {
+	if ip == "" {
+		return nil
+	}
+	if v, ok := nodeIPCache.Load(ip); ok {
+		id := v.(int64)
+		if id == 0 {
+			return nil
+		}
+		return &id
+	}
+
+	// The literal still wins when a node was registered by address.
+	var id int64
+	if err := s.Pool.QueryRow(ctx, `
+		SELECT id FROM node
+		WHERE tenant_id=$1 AND (agent_url LIKE '%' || $2 || '%' OR name = $2)
+		LIMIT 1`, tenant, ip).Scan(&id); err == nil {
+		nodeIPCache.Store(ip, id)
+		return &id
+	}
+
+	rows, err := s.Pool.Query(ctx,
+		`SELECT id, agent_url FROM node WHERE tenant_id=$1 AND enabled`, tenant)
+	if err != nil {
+		return nil
+	}
+	type cand struct {
+		id   int64
+		host string
+	}
+	cands := []cand{}
+	for rows.Next() {
+		var c cand
+		var raw string
+		if err := rows.Scan(&c.id, &raw); err != nil {
+			continue
+		}
+		if u, err := url.Parse(raw); err == nil && u.Hostname() != "" {
+			c.host = u.Hostname()
+			cands = append(cands, c)
+		}
+	}
+	rows.Close()
+
+	rctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	var r net.Resolver
+	for _, c := range cands {
+		addrs, err := r.LookupHost(rctx, c.host)
+		if err != nil {
+			continue
+		}
+		for _, a := range addrs {
+			if a == ip {
+				nodeIPCache.Store(ip, c.id)
+				return &c.id
+			}
+		}
+	}
+	// Remember the miss too: an address that is not a proxy would
+	// otherwise resolve every node on every event it sends.
+	nodeIPCache.Store(ip, int64(0))
+	return nil
+}
+
+// ForgetNodeAddresses drops the cache when the fleet changes, so a
+// re-addressed or newly registered proxy is found without a restart.
+func ForgetNodeAddresses() {
+	nodeIPCache.Range(func(k, _ any) bool { nodeIPCache.Delete(k); return true })
+}
+
+type RevisionMark struct {
+	Day     string `json:"day"`
+	Count   int    `json:"count"`
+	Message string `json:"message"`
+}
+
+// RevisionDays lists the days configuration actually changed. A chart of
+// attacks is only useful next to what was done: without it, every rise and
+// fall invites a story and none of them can be checked.
+func (s *Store) RevisionDays(ctx context.Context, tenant int64, days int) ([]RevisionMark, error) {
+	rows, err := s.Pool.Query(ctx, `
+		SELECT to_char(created_at::date,'YYYY-MM-DD'), count(*),
+		       (array_agg(message ORDER BY id DESC))[1]
+		FROM config_revision
+		-- Applied, not currently-serving: "live" is now exactly one
+		-- revision, and this marks every day a change actually went
+		-- out. Superseded means it went out and something newer
+		-- replaced it later.
+		WHERE tenant_id=$1 AND state IN ('live', 'superseded')
+		  AND created_at >= current_date - ($2::int - 1)
+		GROUP BY created_at::date ORDER BY 1`, tenant, days)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []RevisionMark{}
+	for rows.Next() {
+		var m RevisionMark
+		if err := rows.Scan(&m.Day, &m.Count, &m.Message); err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
+// agentOrNil keeps an absent agent absent rather than storing "".
+func agentOrNil(id string) *string {
+	if strings.TrimSpace(id) == "" {
+		return nil
+	}
+	return &id
+}

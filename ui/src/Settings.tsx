@@ -1,0 +1,565 @@
+import { useEffect, useRef, useState } from "react";
+import { CSConsole } from "./CSConsole";
+import { Sec, Section, Pill, Loading, Empty, Field } from "./ui";
+import { MailRelay } from "./Alerts";
+import { notify, useErrorToast } from "./Toasts";
+import { useDirtyForm, useDirty } from "./Dirty";
+import { get, post, put, del, Unauthorized,
+  type Settings as S, type GeoIPStatus } from "./api";
+
+const fmtBytes = (n: number) =>
+  n > 1 << 20 ? `${(n / (1 << 20)).toFixed(1)} MB` : `${Math.round(n / 1024)} KB`;
+
+/** The tips preference lives in this browser, not in the tenant's
+ *  settings: it is about what one person wants to read, and two people
+ *  sharing an account should not switch each other's off. */
+export function tipsOn() {
+  try { return localStorage.getItem("rpm.tips") !== "off"; } catch { return true; }
+}
+export function setTips(on: boolean) {
+  try { localStorage.setItem("rpm.tips", on ? "on" : "off"); } catch { /* private window */ }
+  document.body.classList.toggle("no-tips", !on);
+}
+
+export function SettingsScreen({ onChanged }: { onChanged: () => void }) {
+  const [s, setS] = useState<S | null>(null);
+  const [newT, setNewT] = useState({ name: "", kind: "webhook", target: "", secret: "" });
+  const [testing, setTesting] = useState<number | null>(null);
+  const [geo, setGeo] = useState<GeoIPStatus | null>(null);
+  const [allow, setAllow] = useState("");
+  const [trusted, setTrusted] = useState("");
+  // Held here, not in the card, so the page's save bar is the only
+  // save on the page. A sub-section with its own button next to a
+  // bar reading "Everything saved" is two answers to one question.
+  const [loc, setLoc] = useState<{ lat: string; lon: string; place: string }>(
+    { lat: "", lon: "", place: "" });
+  // Nothing is "changed" until there is something to compare against.
+  // The baseline used to be taken on first render, before load() had
+  // filled anything in, so arriving at Settings and leaving again asked
+  // whether to save edits nobody had made.
+  const [loaded, setLoaded] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [ok, setOk] = useState<string | null>(null);
+  useErrorToast(err, () => setErr(null));
+  // Success says the same thing from the same place as everything else.
+  useEffect(() => { if (ok) { notify("ok", ok); setOk(null); } });
+  const [busy, setBusy] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [failOpen, setFailOpen] = useState("500");
+  const file = useRef<HTMLInputElement>(null);
+
+  const load = async () => {
+    try {
+      const [a, g] = await Promise.all([
+        get<S>("/settings"), get<GeoIPStatus>("/geoip")]);
+      setS(a); setGeo(g);
+      setAllow(a.global_allowlist.join("\n"));
+      setTrusted(a.trusted_proxies.join("\n"));
+      setFailOpen(String(a.waf_fail_open_ms ?? 500));
+      setLoaded(true);
+    } catch (e) {
+      if (e instanceof Unauthorized) return;
+      setErr(e instanceof Error ? e.message : String(e));
+    }
+  };
+  useEffect(() => { load(); }, []);
+
+  const lines = (t: string) => t.split(/[\n,]+/).map((x) => x.trim()).filter(Boolean);
+
+  const save = async () => {
+    setBusy(true); setErr(null); setOk(null);
+    try {
+      await put("/settings", {
+        global_allowlist: lines(allow), trusted_proxies: lines(trusted),
+        geoip_database: s?.geoip_database ?? "", geoip_updated_at: null,
+        geoip_sha256: s?.geoip_sha256 ?? "",
+        waf_fail_open_ms: Number(failOpen) || 0,
+      });
+      // Only when it has something to say: an empty pair means the card
+      // never loaded or was cleared, and writing nulls here would undo
+      // "Clear and guess" having just been pressed.
+      if (loc.lat.trim() !== "" && loc.lon.trim() !== "") {
+        await put("/fleet/location", { lat: Number(loc.lat), lon: Number(loc.lon) });
+      }
+      setOk("Saved. Apply to push this to the proxies.");
+      await load(); onChanged();
+    } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
+  };
+
+  const upload = async (f: File) => {
+    setUploading(true); setErr(null); setOk(null);
+    try {
+      const r = await fetch(`/api/v1/geoip?filename=${encodeURIComponent(f.name)}`, {
+        method: "POST", headers: { "X-RPM-CSRF": "1" }, body: f,
+      });
+      const b = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error((b as any).error || r.statusText);
+      setOk(`Loaded ${(b as any).database}. Apply to distribute it.`);
+      await load(); onChanged();
+    } catch (e: any) { setErr(e.message); } finally { setUploading(false); }
+  };
+
+  if (!s) return <Loading rows={3} />;
+
+  return (<>
+    <p className="hint" style={{ margin: "0 0 14px" }}>
+      Nine topics, each closed. Open the one you came for.
+    </p>
+
+    <Section t="Global allowlist" n="addresses that bypass country rules">
+
+    <div className="card">
+      <p className="note" style={{ marginTop: 0 }}>
+        These addresses bypass country rules and maintenance mode on every host. They do not bypass an
+        access list, which someone set deliberately on one host.
+      </p>
+      <textarea className="inp" rows={4} value={allow} onChange={(e) => setAllow(e.target.value)}
+        style={{ fontFamily: "var(--mono)", fontSize: 12.5, marginTop: 10 }}
+        placeholder={"203.0.113.4\n10.0.0.0/8"} />
+      <p className="hint">
+        One per line. A bare address is stored as an explicit /32 — read as a /24 it would quietly admit
+        a neighbourhood. <b>Put your own address here before you turn anything on:</b> the first thing a
+        new rule blocks is usually the person who wrote it, and this is the way back without shell access.
+      </p>
+    </div>
+    </Section>
+
+    <Section t="Inspection window" n="how long a verdict may take">
+
+    <div className="card">
+      <p className="note" style={{ marginTop: 0 }}>
+        <span className="wsign" aria-hidden="true">&#9888;</span>
+        <b>Raising availability lowers inspection coverage, and the reverse.</b> The
+        attachment allows this long for a verdict and then serves the request without
+        one, so this number is a direct trade: every millisecond is time a visitor
+        waits, and every millisecond removed is a request that may go unexamined when
+        the proxy is busy.
+      </p>
+      <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 10 }}>
+        <input className="inp" type="number" min={50} max={10000} step={50}
+          value={failOpen} onChange={(e) => setFailOpen(e.target.value)}
+          style={{ width: 120, fontFamily: "var(--mono)" }} />
+        <span className="hint" style={{ margin: 0 }}>milliseconds, or 0 to keep the
+          attachment&rsquo;s own default</span>
+      </div>
+      <p className="hint">
+        <b>500 is the default here, and it was measured.</b> The attachment itself
+        ships with 50, and at 50 on a two-core proxy back-to-back attacks had 9 of 30
+        served before inspection finished, while the same attacks paced one per
+        300&nbsp;ms were all 40 inspected. 500 inspects reliably with headroom for a
+        busy proxy.
+      </p>
+      <p className="hint">
+        Below 100 suits only a proxy with spare cores and traffic to match. Above
+        about 2000 a slow inspector stops being invisible to visitors. Pair any
+        lowering with the reputation layer, which acts on behaviour over time rather
+        than on one request. Takes effect on the next <b>Apply</b>.
+      </p>
+    </div>
+    </Section>
+
+    <Section t="Trusted proxies" n="who may state a visitor's address">
+
+    <div className="card">
+      <p className="note" style={{ marginTop: 0 }}>
+        Networks permitted to state a visitor's address on their behalf, through
+        <span className="mono"> X-Forwarded-For</span>. Leave empty when nothing sits in front of these
+        proxies.
+      </p>
+      <textarea className="inp" rows={3} value={trusted} onChange={(e) => setTrusted(e.target.value)}
+        style={{ fontFamily: "var(--mono)", fontSize: 12.5, marginTop: 10 }}
+        placeholder="10.0.0.0/8" />
+      <p className="hint">
+        Only list load balancers and CDNs you run. <b>Never the whole internet</b> — any visitor could then
+        claim any address, and every address rule, country rule and ban becomes a suggestion. That value
+        is refused on save.
+      </p>
+    </div>
+    </Section>
+
+    <Section t="Applying changes" n="trial windows and rollback">
+      <TrialSettings />
+    </Section>
+
+    <Section t="Mail relay" n="where alerts are sent from">
+      <MailRelay />
+    </Section>
+
+    <Section t="GeoIP licence key" n="the country database">
+      <MaxMindKey onSaved={() => onChanged()} />
+    </Section>
+
+    <Section t="CrowdSec console" n="enrollment and collections">
+      <CSConsole />
+    </Section>
+
+    <Section t="Where the proxies are" n="the centre of the attack map">
+      <FleetLocation value={loc} onChange={setLoc} />
+    </Section>
+
+    <SaveBar ownSave={save} busy={busy}
+      values={loaded ? { allow, trusted, loc, failOpen } : null} />
+
+  </>);
+}
+
+
+type Providers = {
+  current: string;
+  crowdsec: {
+    available: boolean; name?: string; bytes?: number;
+    modified?: string; built_on?: string; age_days?: number;
+    stale: boolean; detail: string;
+  };
+  attribution: string;
+  note: string;
+};
+
+/** Where the country database comes from.
+ *
+ *  Until now the only answer was a MaxMind account, which means
+ *  creating a credential and storing it here to fetch a file that
+ *  CrowdSec, on this same host, already downloads. Both are read at
+ *  run time on your own machine, so neither redistributes anything —
+ *  this project ships no MaxMind data.
+ */
+
+
+/** How a trial apply behaves here.
+ *
+ *  The right length is a property of the installation, not of the
+ *  code: somebody sitting in front of the screen wants a minute, and
+ *  somebody checking from another network wants twenty.
+ */
+function TrialSettings() {
+  // Registers what it can save; the page owns the button.
+  const [t, setT] = useState<{ trial_enabled: boolean; trial_seconds: number } | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    get<{ trial: { trial_enabled: boolean; trial_seconds: number } }>("/apply/state")
+      .then((d) => setT(d.trial)).catch(() => setT(null));
+  }, []);
+  if (!t) return null;
+  return (
+    <div className="card" style={{ padding: 15, marginBottom: 14 }}>
+      <div className="tog">
+        <div>
+          <div className="tl">Offer a trial when applying</div>
+          <div className="th">{t.trial_enabled
+            ? "Applying offers a trial as well as a permanent apply."
+            : "Every apply is permanent."}</div>
+        </div>
+        <input className="sw" type="checkbox" checked={t.trial_enabled}
+          aria-label="Offer a trial when applying"
+          onChange={(e) => setT({ ...t, trial_enabled: e.target.checked })} />
+      </div>
+      <Field label="Trial length (seconds)"
+        hint="How long the change stays before the previous configuration comes back on its own. Long enough to check the thing you changed, short enough that a lockout is an inconvenience rather than an outage.">
+        <input type="number" min={15} max={3600} value={t.trial_seconds}
+          onChange={(e) => setT({ ...t, trial_seconds: Number(e.target.value) })} />
+      </Field>
+      <p className="hint" style={{ marginBottom: 0 }}>
+        A trial rolls back by re-activating the bundle already on each proxy, so it
+        works even when the change that needs undoing is the one that cut this panel
+        off. Your edits stay; only what the proxies run goes back.
+      </p>
+    </div>
+  );
+}
+
+
+/** Where to draw the fleet on the attack map.
+ *
+ *  Arcs converging on an arbitrary point are a picture; converging on
+ *  where the proxies actually sit is a map. Guessed from their own
+ *  public address when the GeoIP database can place it, and
+ *  overridable because a guess from a hosting provider's address is
+ *  often wrong by a continent.
+ */
+function FleetLocation({ value, onChange }: {
+  value: { lat: string; lon: string; place: string };
+  onChange: (v: { lat: string; lon: string; place: string }) => void;
+}) {
+  const [d, setD] = useState<{ lat: number | null; lon: number | null; source: string; note?: string } | null>(null);
+  const lat = value.lat, lon = value.lon;
+  // Typing coordinates by hand means the stored name no longer
+  // describes them, so it is dropped rather than left to mislead.
+  const setLat = (v: string) => onChange({ lat: v, lon, place: "" });
+  const setLon = (v: string) => onChange({ lat, lon: v, place: "" });
+  const [place, setPlace] = useState(value.place || "");
+  const [hits, setHits] = useState<{ lat: string; lon: string; name: string }[]>([]);
+  const [finding, setFinding] = useState(false);
+  const [findNote, setFindNote] = useState("");
+
+  const find = async (q: string) => {
+    setFinding(true); setFindNote(""); setHits([]);
+    try {
+      const r = await get<any>(`/fleet/geocode?q=${encodeURIComponent(q.trim())}`);
+      if (r.ok) setHits(r.results);
+      else setFindNote(r.note || "Nothing matched that place.");
+    } catch (e: any) {
+      setFindNote(e.message);
+    } finally { setFinding(false); }
+  };
+  // Look while you type, not when you ask. Waiting for a button is a
+  // step nobody needs: you know you have finished typing "Cremona"
+  // without telling anyone. Debounced, because the service behind this
+  // is free and rate-limited to about a request a second, and a lookup
+  // per keystroke would earn the timeouts it already needed a retry for.
+  useEffect(() => {
+    const q = place.trim();
+    if (q.length < 3) { setHits([]); setFindNote(""); return; }
+    const t = setTimeout(() => void find(q), 450);
+    return () => clearTimeout(t);
+  }, [place]);
+
+  const [busy, setBusy] = useState(false);
+  const load = () => get<any>("/fleet/location").then((x) => {
+    setD(x);
+    onChange({
+      lat: x.lat == null ? "" : String(x.lat),
+      lon: x.lon == null ? "" : String(x.lon),
+      place: x.place || "",
+    });
+    // The box says back what was chosen, not just where it was.
+    if (x.place) setPlace(x.place);
+  }).catch(() => setD(null));
+  useEffect(() => { load(); }, []);
+  if (!d) return null;
+  return (
+    <div className="card" style={{ padding: 15, marginBottom: 14 }}>
+      <p className="hint" style={{ marginTop: 0 }}>
+        {d.lat != null
+          ? <>Currently <b>{d.lat.toFixed(2)}, {d.lon!.toFixed(2)}</b> — {d.source}.</>
+          : d.note}
+      </p>
+      <Field label="Find it by name"
+        hint="A city, an address, a data centre — whatever names the place.">
+        <div className="row" style={{ gap: 8 }}>
+          <input value={place} style={{ flex: 1 }}
+            placeholder="Frankfurt, or 10 Downing Street"
+            onChange={(e) => setPlace(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter") void find(place); }} />
+          {finding && <span className="state" style={{ alignSelf: "center" }}>Looking…</span>}
+        </div>
+      </Field>
+      {hits.length > 0 && (
+        <div className="card geocard" style={{ margin: "8px 0 12px" }}>
+          {hits.map((h, i) => (
+            <div className="mixrow" key={i} style={{ cursor: "pointer" }}
+              onClick={() => {
+                // Both at once, and the name with them. Calling setLat
+                // then setLon sent two whole objects built from the
+                // values captured when this row was drawn, so the
+                // second overwrote the first with the previous
+                // latitude -- which is why choosing a city appeared to
+                // do nothing.
+                onChange({ lat: h.lat, lon: h.lon, place: h.name });
+                setPlace(h.name);
+                setHits([]);
+              }}>
+              <span className="nm">{h.name}</span>
+              <span className="sub mono">{Number(h.lat).toFixed(3)}, {Number(h.lon).toFixed(3)}</span>
+            </div>))}
+          <p className="hint" style={{ margin: "6px 10px 8px" }}>
+            Choose one and it fills the coordinates below. Looked up through
+            OpenStreetMap as you type, a moment after you stop, sending only what
+            you typed. Saving the page keeps it.
+          </p>
+        </div>)}
+      {findNote && <p className="state">{findNote}</p>}
+
+      <div className="grid2">
+        <Field label="Latitude" hint="−90 to 90. Positive is north.">
+          <input value={lat} inputMode="decimal" placeholder="43.77"
+            onChange={(e) => setLat(e.target.value)} /></Field>
+        <Field label="Longitude" hint="−180 to 180. Positive is east.">
+          <input value={lon} inputMode="decimal" placeholder="11.26"
+            onChange={(e) => setLon(e.target.value)} /></Field>
+      </div>
+      <div className="row" style={{ gap: 10, marginTop: 11 }}>
+        {/* No save here. The page has one, at the bottom, and a card with
+            its own button beside a bar reading "Everything saved" is two
+            answers to one question. Editing these boxes makes the page
+            dirty and that bar saves them. */}
+        <button className="btn" disabled={busy} onClick={async () => {
+          setBusy(true);
+          try {
+            await put("/fleet/location", { lat: null, lon: null });
+            notify("ok", "Cleared — it will be guessed again."); load();
+          } catch (e: any) { notify("err", e.message); } finally { setBusy(false); }
+        }}>Clear and guess</button>
+      </div>
+    </div>
+  );
+}
+
+
+/** The country database, on its own screen.
+ *
+ *  It was a heading inside Settings, between unrelated controls,
+ *  while being the thing two other screens quietly depend on: country
+ *  rules refuse to apply without it, and the attack map cannot place
+ *  anything. That is not a setting, it is a piece of infrastructure.
+ */
+function MaxMindKey({ onSaved }: { onSaved: () => void }) {
+  const [p, setP] = useState<any | null>(null);
+  const [edition, setEdition] = useState("GeoLite2-Country");
+  const [account, setAccount] = useState("");
+  const [key, setKey] = useState("");
+  const [auto, setAuto] = useState(true);
+  const [hours, setHours] = useState(168);
+  const [step, setStep] = useState<string | null>(null);
+  const [result, setResult] = useState<any | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    get<any>("/geoip/source").then((d) => {
+      setP(d);
+      setEdition(d.edition || "GeoLite2-Country");
+      setAccount(d.account_id || "");
+      setAuto(d.auto_refresh ?? true);
+      setHours(d.every_hours || 168);
+    }).catch(() => setP({}));
+  }, []);
+  if (!p) return null;
+  return (
+    <div className="card" style={{ padding: 15, margin: "0 0 14px" }}>
+      <p className="hint" style={{ marginTop: 0 }}>
+        Create a licence key at <span className="mono">maxmind.com</span> under
+        <b> My Account → Manage License Keys</b>. A free GeoLite2 account is
+        enough. The key is stored encrypted and never shown again.
+        {p.has_key && <> A key is already stored — leave this blank to keep it.</>}
+      </p>
+      <div className="grid2">
+        <Field label="Edition" hint="Country is small and is all the country rules need.">
+          <select className="sel" value={edition} onChange={(e) => setEdition(e.target.value)}>
+            <option value="GeoLite2-Country">GeoLite2-Country</option>
+            <option value="GeoLite2-City">GeoLite2-City — larger; adds coordinates for the attack map</option>
+          </select>
+        </Field>
+        <Field label="Account ID" hint="Optional. MaxMind shows it beside the key; the download does not need it.">
+          <input value={account} onChange={(e) => setAccount(e.target.value)} placeholder="optional" />
+        </Field>
+      </div>
+      <Field label="Licence key"
+        hint={p.has_key ? "Blank keeps the stored one." : "Required before a refresh can fetch anything."}>
+        <input type="password" autoComplete="off" value={key}
+          onChange={(e) => setKey(e.target.value)}
+          placeholder={p.has_key ? "•••••••• stored" : "paste the key"} />
+      </Field>
+      <div className="tog" style={{ paddingLeft: 0, paddingRight: 0 }}>
+        <div>
+          <div className="tl">Fetch it again on a schedule</div>
+          <div className="th">
+            Country assignments drift as addresses are reallocated, so a database
+            left alone puts real visitors in the wrong country.
+          </div>
+        </div>
+        <input className="sw" type="checkbox" checked={auto}
+          onChange={(e) => setAuto(e.target.checked)} />
+      </div>
+      {auto && (
+        <Field label="Every" hint="MaxMind publishes GeoLite2 twice a week; weekly is plenty.">
+          <select className="sel" value={hours} onChange={(e) => setHours(Number(e.target.value))}>
+            <option value={24}>day</option>
+            <option value={72}>three days</option>
+            <option value={168}>week</option>
+            <option value={720}>month</option>
+          </select>
+        </Field>
+      )}
+      <div className="row" style={{ gap: 10, marginTop: 12 }}>
+        <button className="btn primary" disabled={busy || !!step} onClick={async () => {
+          setBusy(true); setResult(null);
+          try {
+            await put("/geoip/source", {
+              edition, account_id: account, licence_key: key,
+              auto_refresh: auto, every_hours: hours,
+            });
+          } catch (e: any) {
+            notify("err", e.message); setBusy(false); return;
+          }
+          setBusy(false);
+          // Fetch straight away rather than telling somebody to press
+          // another button: saving a key is only ever a prelude to
+          // using it, and "Saved, now refresh" left them wondering
+          // whether the key was any good.
+          setStep("Asking MaxMind for " + edition + "…");
+          try {
+            await post("/geoip/refresh", {});
+            const g = await get<any>("/geoip");
+            setResult({ ok: true, info: g });
+            setStep(null);
+            notify("ok", "Database fetched.");
+            onSaved();
+          } catch (e: any) {
+            setResult({ ok: false, error: e.message }); setStep(null);
+          }
+        }}>{busy ? "Saving…" : step ? "Fetching…" : "Fetch the database now"}</button>
+
+      </div>
+
+      {step && (
+        <div className="card" style={{ padding: 13, marginTop: 12 }}>
+          <div className="row" style={{ justifyContent: "space-between" }}>
+            <b>{step}</b><span className="sub">this can take a minute</span>
+          </div>
+          <div className="prog"><span /></div>
+          <p className="hint" style={{ marginBottom: 0 }}>
+            The bar does not show how far along it is, because MaxMind does
+            not say how large the file is until it has sent it. It stops when
+            the download finishes or fails.
+          </p>
+        </div>)}
+
+      {result && (
+        <div className={`card ${result.ok ? "" : "bad"}`} style={{ padding: 13, marginTop: 12 }}>
+          {result.ok ? (<>
+            <b>Fetched.</b>{" "}
+            {result.info?.database ? (
+              <span className="mono">{result.info.database.filename}</span>
+            ) : "The database is stored."}
+            <p className="hint" style={{ marginBottom: 0 }}>
+              Stored here. It reaches the proxies with the next apply — country
+              rules do not change until it does.
+            </p>
+          </>) : (<>
+            <b>MaxMind refused it.</b>
+            <p className="hint" style={{ marginBottom: 0 }}>{result.error}</p>
+            <p className="hint" style={{ marginBottom: 0 }}>
+              The key is saved either way, so correct it above and try again.
+              A key that works for one edition can be refused for another.
+            </p>
+          </>)}
+        </div>)}
+    </div>
+  );
+}
+
+/** The one save on the page.
+ *
+ *  Five buttons meant five chances to save one section and walk away
+ *  from the other four, with nothing on screen saying which were
+ *  still outstanding. Sections register what they can save; this
+ *  presses all of them, and says plainly when there is nothing to do.
+ */
+function SaveBar({ ownSave, busy, values }: {
+  ownSave: () => Promise<void> | void; busy: boolean;
+  /** What the page holds, so "unsaved" means something was typed. */
+  values: unknown;
+}) {
+  const { dirty, saveAll } = useDirty();
+  // The page's own fields are a saver like any other, so one press
+  // covers them and every section at once — but only when they have
+  // actually been edited, or leaving an untouched page would ask.
+  useDirtyForm("settings-page", values, async () => { await ownSave(); });
+  const any = dirty;
+  return (
+    <div className="savebar">
+      <button className="btn primary" disabled={busy || !any}
+        onClick={() => saveAll()}>
+        {busy ? "Saving…" : any ? "Save changes" : "Everything saved"}
+      </button>
+    </div>
+  );
+}

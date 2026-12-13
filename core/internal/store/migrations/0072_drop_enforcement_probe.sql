@@ -1,0 +1,11 @@
+-- The controlled attack after each apply is gone, and so is its setting.
+--
+-- It attacked the proxy's own loopback listener after every activation
+-- and rolled the change back if the attack was not refused. The
+-- rollback is what made it unwanted: an apply that undoes itself,
+-- for a check the operator did not ask for at that moment, is a
+-- surprise in the one place a surprise is least welcome.
+--
+-- Dropped rather than left unread, so nothing in the schema implies a
+-- behaviour the product no longer has.
+ALTER TABLE tenant_setting DROP COLUMN IF EXISTS enforcement_probe;

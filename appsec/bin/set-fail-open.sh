@@ -1,0 +1,110 @@
+#!/bin/sh
+# Raises the window the attachment waits for a verdict before letting
+# a request through uninspected.
+#
+# The attachment ships with 50ms, and 50ms is not enough: measured on
+# a two-core proxy, back-to-back attacks had 9 of 30 pass without
+# being looked at, while the same attacks paced one per 300ms had 0
+# of 40 pass. Anybody who can generate load can raise their own odds
+# of getting through.
+#
+# This could not be changed from the policy, and a long comment in
+# local_policy.yaml.tmpl said so. That was right about the policy and
+# wrong about the conclusion: the value is read from the HTTP
+# transaction handler's OWN configuration file, where setting it does
+# work -- confirmed on a running agent, 50 to 2000 and back.
+#
+# It runs as a watcher rather than once at start, because /etc/cp does
+# not exist in this image: the installers create it on first boot, so
+# a one-shot at start-up finds nothing and silently does nothing. That
+# was the first version of this script, and it would have left every
+# fresh installation on 50ms while appearing to be configured.
+#
+# RPM_WAF_FAIL_OPEN_MS=0 leaves the shipped 50ms alone.
+set -u
+
+CONF=/etc/cp/conf/cp-nano-http-transaction-handler-conf.json
+
+# Where the value comes from, in order:
+#
+#   1. /ext/appsec/fail-open-ms, written by rpm-core when somebody
+#      changes the setting in the interface. This is the one that lets
+#      the window be changed while traffic is flowing.
+#   2. RPM_WAF_FAIL_OPEN_MS, for a deployment with no control plane
+#      sharing this volume.
+#   3. 500, measured to inspect reliably where the shipped 50 did not.
+SHARED=/ext/appsec/fail-open-ms
+read_wanted() {
+  if [ -r "$SHARED" ]; then
+    v="$(tr -dc 0-9 < "$SHARED" | head -c 6)"
+    [ -n "$v" ] && { echo "$v"; return; }
+  fi
+  echo "${RPM_WAF_FAIL_OPEN_MS:-500}"
+}
+MS="$(read_wanted)"
+
+case "$MS" in
+  ''|*[!0-9]*)
+    echo "set-fail-open: RPM_WAF_FAIL_OPEN_MS must be a number, got '$MS'" >&2
+    exit 0 ;;
+esac
+[ "$MS" = "0" ] && exit 0
+
+# Up to two minutes for the installers to lay the file down, then give
+# up quietly: the agent must come up either way, and an inspection
+# window is not worth refusing to start over.
+i=0
+while [ ! -f "$CONF" ] && [ "$i" -lt 120 ]; do
+  sleep 1
+  i=$((i + 1))
+done
+[ -f "$CONF" ] || { echo "set-fail-open: $CONF never appeared; left at the shipped 50ms" >&2; exit 0; }
+
+apply() {
+  python3 - "$CONF" "$1" <<'PY'
+import json, sys
+path, ms = sys.argv[1], int(sys.argv[2])
+try:
+    with open(path) as f:
+        conf = json.load(f)
+except Exception as e:
+    print("set-fail-open: cannot read %s: %s" % (path, e), file=sys.stderr)
+    raise SystemExit(1)
+hm = conf.setdefault("HTTP manager", {})
+if hm.get("Fail Open timeout msec", [{}])[0].get("value") == ms:
+    raise SystemExit(2)          # already ours; nothing to restart
+hm["Fail Open timeout msec"] = [{"value": ms}]
+hm["Fail Open wait timeout msec"] = [{"value": ms * 2}]
+with open(path, "w") as f:
+    json.dump(conf, f, indent=4)
+print("set-fail-open: inspection may now take up to %dms before a request is let through" % ms)
+PY
+
+  case $? in
+    0)
+      # The handler reads this at start, so it has to be restarted to
+      # pick it up. The orchestrator supervises it and brings it back.
+      if pkill -f cp-nano-http-transaction-handler 2>/dev/null; then
+        echo "set-fail-open: restarted the transaction handler to apply it"
+      fi
+      ;;
+    2) : ;;  # already what we want
+  esac
+}
+
+apply "$MS"
+
+# Then keep watching, because the setting is in the interface now.
+#
+# Without this the value would be whatever it was when the container
+# started, and a setting that needs a container recreated to take
+# effect is a setting people stop trusting. Thirty seconds is slower
+# than a click and far cheaper than a poll-per-second on a path that
+# changes a few times a year.
+while sleep 30; do
+  want="$(read_wanted)"
+  [ "$want" = "0" ] && continue
+  [ "$want" = "$MS" ] && continue
+  MS="$want"
+  apply "$MS"
+done

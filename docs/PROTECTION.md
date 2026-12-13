@@ -1,0 +1,186 @@
+# Protection
+
+What inspects a request, how a site is switched between those
+inspectors, and what each one can and cannot see.
+
+Engine internals are in [ENGINES.md](ENGINES.md); this file is about
+the protection surface a site owner actually sets.
+
+
+## One engine per site
+
+A proxy host is inspected by exactly one thing, chosen per host:
+
+| Choice | What runs |
+|---|---|
+| **Not inspected** | Nothing. Requests pass straight to the backend. |
+| **CrowdSec - AppSec** | The CrowdSec AppSec component, in band. |
+| **OpenAppSec - <profile>** | A shared open-appsec profile, tagged with its mode. |
+
+The two engines are not combinable. Running both would mean two
+verdicts on one request with no rule for which wins, so the API
+rejects a host that names both, and the interface offers them as one
+list rather than two switches.
+
+open-appsec profiles carry their mode as a tag, because the same
+profile name means different things depending on it:
+
+| Mode | Effect |
+|---|---|
+| `prevent` | Blocks what it matches. |
+| `detect` | Records what it matches, blocks nothing. |
+| `prevent-learn` | Blocks, while still building the model. |
+| `detect-learn` | Records, while still building the model. |
+| `inactive` | The profile exists but inspects nothing. |
+
+An `inactive` profile is not offered in the per-host list. A site
+owner choosing protection should not have to know that one of the
+profiles on offer is a profile that does nothing.
+
+
+## Off means off, and there is only one off
+
+There is a single disabled state, **Not inspected**. Earlier versions
+had two that looked different and behaved the same, which made the
+diagram unreadable: a site could be drawn amber for "watching" and
+amber for "off".
+
+What happens on save: the host's profile is detached, and its per-host
+policy row is written `inactive` in the same statement. A host's mode
+is `COALESCE(profile.mode, policy.mode)` -- with a profile attached
+the profile wins and the policy row is never read; without one, that
+row *is* the mode. Writing `inactive` is therefore correct in both
+cases, which is why it is unconditional.
+
+Two details make this reliable, and both are worth knowing if you read
+the schema:
+
+- The reset is unconditional rather than conditional on the incoming
+  profile, so no shape of request can leave a stale row behind.
+- `waf_policy.mode` defaults to `'inactive'` (migration 0069), so a row
+  created without a mode named arrives switched off. Protection is
+  something you choose, never something you get by saying nothing.
+
+Existing rows are deliberately not rewritten by that migration. A host
+with no profile and mode `prevent` is being inspected today, and
+turning that off during an upgrade would remove protection somebody
+relies on without asking. Saving that host in the panel settles it.
+
+
+## Request bodies
+
+`auth_request` cannot carry a request body. This is not a
+configuration mistake to work around -- the subrequest is issued in
+the access phase, before the body is read, and nginx will not hand it
+one. A body-borne SQL injection is invisible to it.
+
+So an inspected location does both:
+
+```nginx
+auth_request        /_rpm_appsec;        # the verdict: 2xx allow, 403 deny
+mirror              /_rpm_appsec_mirror; # the body, for inspection
+mirror_request_body on;
+```
+
+The `auth_request` leg decides. The `mirror` leg carries the body to
+the same AppSec endpoint, including chunked bodies, so the rules that
+need one can match.
+
+AppSec reads the request it is judging from headers, since the
+subrequest is not the original:
+
+```
+X-Crowdsec-Appsec-Api-Key    X-Crowdsec-Appsec-Uri
+X-Crowdsec-Appsec-Ip         X-Crowdsec-Appsec-Verb
+X-Crowdsec-Appsec-Host       X-Crowdsec-Appsec-User-Agent
+```
+
+`X-Crowdsec-Appsec-User-Agent` matters more than it looks. The plain
+`User-Agent` on the subrequest is the bouncer's own, so sending the
+client's on the wrong header -- or not at all -- makes every request
+look like it has no user agent. That manufactured a `no-user-agent`
+alert and a CRS 920180 on *every* request until it was fixed: 30
+alerts from 15 POSTs, against 0 afterwards.
+
+### Two bands, one engine
+
+CrowdSec AppSec answers in two bands at once, which is why an
+inspected site is drawn as protected rather than blocking:
+
+- **In band** -- the request is refused now, with a 403.
+- **Out of band** -- Core Rule Set rules score the request. Nothing is
+  refused; scenarios fill, and a ban arrives later, enforced at IP
+  reputation on subsequent requests.
+
+A first probe can therefore be answered normally and still be what
+gets the address banned a moment later.
+
+
+## Narrowing what is inspected
+
+Two different tools, often confused:
+
+**Skip paths** (`cs_skip_paths`, per host) exclude path prefixes from
+inspection entirely. Nothing is sent to the engine for a matching
+request. Use it for a path that must never be interrupted -- a health
+check, a webhook whose sender will not retry.
+
+**Rule exemptions** (per host and path prefix) keep inspection on and
+silence named rules. Use it for a path where one rule is wrong rather
+than where inspection is wrong -- an admin page that legitimately
+posts SQL-shaped text, say. Verified scoping: an exempt path returns
+`942100 = 0` while a sibling path on the same host returns
+`942100 = 2`.
+
+Prefer an exemption. A skip path is a hole; an exemption is a
+correction.
+
+
+## Feeding the proxy's access logs to CrowdSec
+
+AppSec sees single requests. Scenarios -- "this address has tried
+forty admin URLs" -- need a *log stream*, so the proxy ships one:
+
+```nginx
+access_log syslog:server=<sink>,tag=nginx,severity=info combined;
+```
+
+This is a second access log, alongside the normal file. Measured on a
+real fleet: 967 lines read, 967 parsed.
+
+Only the collections this deployment can actually feed are offered in
+the interface. A CrowdSec collection is parsers plus scenarios over
+log lines, and one whose parsers expect logs a reverse proxy does not
+produce cannot fire however correct its scenarios are. Offering it
+would be a switch that silently does nothing. What is offered:
+`nginx*`, `http-*`, `base-http-*`, `appsec-*`, `syslog-*` and
+whitelists. What is filtered out includes `nginx-proxy-manager` (a
+different log format) and `appsec-bot-challenge` (needs a challenge
+flow this does not serve).
+
+With the logs flowing, these instantiate and were observed doing so:
+`http-probing`, `http-crawl-non_statics`,
+`http-admin-interface-probing`, `http-wordpress-scan`.
+
+### Verification status
+
+Parsing and bucket-filling are measured end to end: lines are read,
+parsed, and the scenarios above instantiate and fill.
+
+The threshold crossing into a ban is verified by CrowdSec's own test
+suite rather than in this project's lab, because every client a private
+lab can generate is an RFC1918 address and `crowdsecurity/whitelists`
+excludes those by design -- correctly, to stop an internal scanner
+banning the office.
+
+To confirm it on your own deployment, point a scanner at a public
+hostname with `cscli decisions list` open. That is the one step a
+private lab cannot do for you.
+
+
+## Reloads
+
+A configuration reload briefly opens a gap where a request can pass
+uninspected. This is a property of the data plane rather than
+something hidden: see [ADR 0011](adr/0011-reload-opens-a-waf-gap.md)
+for why it exists and what bounds it.

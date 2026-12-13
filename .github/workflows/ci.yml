@@ -1,0 +1,271 @@
+# What runs on every push and every pull request.
+#
+# This cannot run the regression suite: those 205 checks need a real
+# proxy, a real agent and a real public HTTPS endpoint, and they are
+# run on a lab host before a release. What CI can do is refuse the
+# mistakes that do not need a fleet to find -- a build that does not
+# compile, a test that fails, a hook placed after an early return,
+# formatting drift -- so a pull request arrives already knowing
+# whether it is broken.
+#
+# Actions are pinned by commit SHA. A tag can be moved; a third party
+# re-pointing v4 at new code would otherwise run it here with a token.
+# Dependabot updates these and keeps the comment in step.
+name: Build, test and scan
+
+# The run's own title. A push borrows its commit message, which is the
+# useful thing to see in a list; a manual or scheduled run has no
+# commit to borrow from and showed only the workflow's name, which
+# said nothing about why it ran. An empty string here leaves the
+# default alone, so pushes are untouched.
+run-name: >-
+  ${{ github.event_name == 'workflow_dispatch'
+      && format('Manual run by {0}', github.actor)
+   || github.event_name == 'schedule'
+      && 'Scheduled sweep'
+   || '' }}
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    # Weekly, for the codeql job: a finding can appear in code that
+    # has not changed, because the queries are updated more often
+    # than this project is.
+    - cron: "41 5 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  go:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+          cache-dependency-path: core/go.sum
+
+      - name: Formatted
+        working-directory: core
+        run: |
+          out=$(gofmt -l .)
+          if [ -n "$out" ]; then
+            echo "::error::gofmt would change:"; echo "$out"; exit 1
+          fi
+
+      - name: Vet
+        working-directory: core
+        run: go vet ./...
+
+      - name: Test
+        working-directory: core
+        run: go test ./...
+
+      - name: Known vulnerabilities
+        working-directory: core
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@latest
+          "$(go env GOPATH)/bin/govulncheck" ./...
+
+  ui:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+
+      - working-directory: ui
+        run: npm install --no-audit --no-fund
+
+      # A hook below an early return renders a different number of
+      # hooks on each path, React throws, and the page goes white with
+      # nothing in the console that names the component. It has
+      # happened four times; tsc cannot see it.
+      - name: Hooks run on every path
+        working-directory: ui
+        run: npm run check
+
+      - name: Types
+        working-directory: ui
+        run: npx tsc --noEmit
+
+      - name: Build
+        working-directory: ui
+        run: npm run build
+
+  images:
+    # A Dockerfile that will not build is a broken release, and it is
+    # not visible in any of the checks above.
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { image: rpm-core,     context: ".",        file: core/Dockerfile }
+          - { image: rpm-proxy,    context: proxy,      file: proxy/Dockerfile }
+          - { image: rpm-agent,    context: appsec,     file: appsec/Dockerfile }
+          - { image: rpm-db,       context: db,         file: db/Dockerfile }
+          - { image: rpm-crowdsec, context: crowdsec,   file: crowdsec/Dockerfile }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
+          platforms: linux/amd64
+          push: false
+          cache-from: type=gha,scope=ci-${{ matrix.image }}
+          cache-to: type=gha,scope=ci-${{ matrix.image }},mode=max
+
+  # Static analysis, on the two languages this repository is written in.
+  #
+  # It will not find the interesting problems in a product like this --
+  # the WAF failing open, a key that is required and never read, a
+  # screenshot that leaks a hostname were all found by looking, not by
+  # a scanner. It will find the ordinary ones, every time, without
+  # anybody remembering to look.
+  # The findings are read here, in the job, and the job fails on them.
+  # Sending them to GitHub's Security tab is extra, and only possible
+  # on a public repository -- code scanning on a private one needs
+  # GitHub Advanced Security, which a personal account cannot buy.
+  #
+  # That distinction is the whole design. Uploading was never the
+  # analysis; it is one way to publish it. Tying the two together meant
+  # a private repository got no static analysis at all and a red check
+  # on every commit, and the obvious reaction -- skip the job while
+  # private -- would have kept the red away by giving up the scanning
+  # too. So the queries run and are judged either way, the SARIF is
+  # kept as an artifact so a finding can be read without the Security
+  # tab, and the upload happens when it can.
+  # Dependabot reads FROM lines and language manifests. A package
+  # version living in `ARG NGINX_PKG=...` is an opaque string to it,
+  # so a security rebuild can supersede a pin and nothing says a word
+  # -- the build keeps working, because the old build stays in the
+  # index. This is the check that notices.
+  pins:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Pinned alpine packages are current
+        run: ./scripts/check-pins.sh
+
+  versions:
+    runs-on: ubuntu-latest
+    steps:
+      # Tags are needed to know what the current release is, and a
+      # shallow clone has none of them.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Example versions name the current release
+        run: ./scripts/check-versions.sh
+
+      # Pins do not move on their own, and Dependabot is alerts-only
+      # here, so nothing else would notice an action going stale until
+      # a deprecation warning appeared on every job.
+      - name: Pinned actions are on their current release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: ./scripts/check-action-pins.sh
+
+  codeql:
+    runs-on: ubuntu-latest
+    permissions:
+      security-events: write
+      contents: read
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: go
+            build-mode: autobuild
+          - language: javascript-typescript
+            build-mode: none
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+          # security-extended adds the queries that are slower and
+          # occasionally noisy. For a reverse proxy that is the right
+          # trade.
+          queries: security-extended
+
+      - id: analyse
+        uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          category: /language:${{ matrix.language }}
+          # Always write the SARIF where the next steps can read it.
+          output: sarif
+          # Publishing to the Security tab needs code scanning, which
+          # a private repository cannot have. The analysis above does
+          # not care, and neither does the check below.
+          upload: ${{ github.event.repository.private && 'never' || 'always' }}
+
+      - name: Keep the findings
+        if: always() && hashFiles('sarif/*.sarif') != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sarif-${{ matrix.language }}
+          path: sarif/*.sarif
+          retention-days: 30
+
+      # The check itself. Without this the job is green whatever the
+      # queries found, on a repository that cannot show them anywhere.
+      - name: Fail on findings
+        run: |
+          python3 - <<'PY'
+          import glob, json, sys
+
+          # Findings already read in the code and judged not to be
+          # bugs, each with its reason. See the file: a rule is never
+          # muted globally and a path never listed without one.
+          acc = json.load(open(".github/codeql/accepted.json"))["accepted"]
+          allowed = {(a["rule"], f) for a in acc for f in a["files"]}
+
+          real, known = [], 0
+          for path in sorted(glob.glob("sarif/*.sarif")):
+              doc = json.load(open(path))
+              for run in doc.get("runs", []):
+                  rules = {}
+                  for ext in run.get("tool", {}).get("extensions", []) or []:
+                      for r in ext.get("rules", []) or []:
+                          rules[r.get("id")] = r
+                  for r in (run.get("tool", {}).get("driver", {})
+                            .get("rules", []) or []):
+                      rules[r.get("id")] = r
+                  for res in run.get("results", []):
+                      rid = res.get("ruleId", "?")
+                      sev = (rules.get(rid, {}).get("properties", {})
+                             .get("security-severity", "?"))
+                      msg = res.get("message", {}).get("text", "")
+                      uri, line = "?", "?"
+                      for l in res.get("locations", [])[:1]:
+                          pl = l.get("physicalLocation", {})
+                          uri = pl.get("artifactLocation", {}).get("uri", "?")
+                          line = pl.get("region", {}).get("startLine", "?")
+                      if (rid, uri) in allowed:
+                          known += 1
+                          continue
+                      real.append((rid, sev, uri, line, msg))
+
+          for rid, sev, uri, line, msg in real:
+              print("::error file=%s,line=%s::%s (severity %s) %s"
+                    % (uri, line, rid, sev, msg))
+          print("%d new finding(s); %d accepted and skipped"
+                % (len(real), known))
+          sys.exit(1 if real else 0)
+          PY

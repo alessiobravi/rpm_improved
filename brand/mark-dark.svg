@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48" role="img" aria-label="RPM Improved">
+  <title>RPM Improved</title>
+  <!-- Three slabs: edge, inspection, origin. The origin carries the accent
+       because it is the thing being protected. -->
+  <path d="M24 4.5 44 13.5 24 22.5 4 13.5z" fill="#8FB4DC"/>
+  <path d="M24 26.2 44 17.2v6.1L24 32.3 4 23.3v-6.1z" fill="#2FB3AE"/>
+  <path d="M24 36 44 27v6.1L24 42.1 4 33.1V27z" fill="#E0A23C"/>
+</svg>

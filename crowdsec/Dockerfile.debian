@@ -1,0 +1,93 @@
+# syntax=docker/dockerfile:1.7
+#
+# rpm-crowdsec — our image, built by us, redistributable from our own registry.
+#
+# POLICY (ADR-012): the only third-party image we start from is the OS base.
+# Software comes from PACKAGES rather than from somebody else's prepared
+# application image.
+#
+# Why Debian and not Alpine: Alpine packages cs-firewall-bouncer but not
+# CrowdSec itself. Debian trixie does package it, at 1.4.6 — far enough behind
+# that it fails the "most upgraded, security first" rule this project is built
+# on. CrowdSec publish signed .deb packages of the current release, so we take
+# those: still packages, still verifiable, not an image somebody else built.
+#
+# Licences: CrowdSec MIT, Debian packages per-package, our code MIT. See NOTICE.
+
+ARG DEBIAN_VERSION=trixie-slim
+# Pinned. A floating version makes a rollback impossible to describe.
+ARG CROWDSEC_VERSION=1.8.2
+
+FROM debian:${DEBIAN_VERSION} AS runtime
+ARG CROWDSEC_VERSION
+
+# The repository signing key, pinned by fingerprint.
+#
+# Be clear about what this does and does not prove. The value was observed
+# from packagecloud over TLS, so the FIRST acquisition is trust-on-first-use;
+# CrowdSec do not publish the fingerprint anywhere independent of the same
+# host. What the pin buys is everything after: a key rotation, a compromised
+# mirror or a MITM on a later build fails loudly here instead of silently
+# installing whatever was signed with a different key.
+#
+# Observed 2026-11-24 from https://packagecloud.io/crowdsec/crowdsec/gpgkey.
+# If a build fails on this, do not simply update the number -- find out why it
+# changed first.
+ARG CROWDSEC_GPG_FPR=6A89E3C2303A901A889971D3376ED5326E93CD0C
+
+# A note on the systemctl stub below. The package's postinst enables and
+# starts the service through systemctl; there is no init here, so it exits
+# 127 and dpkg leaves the package unconfigured. A no-op stub lets the rest of
+# that script run -- config files, hub, data directory -- and is deleted
+# immediately afterwards, so nothing at runtime can mistake it for the real
+# thing.
+#
+# It goes in /usr/bin, not /usr/local/bin: dpkg runs maintainer scripts with
+# PATH=/usr/sbin:/usr/bin:/sbin:/bin, so a stub anywhere else is invisible to
+# them and the install fails exactly as it did without one.
+#
+# The comment lives out here deliberately: a `#` inside a backslash-continued
+# RUN comments out the remainder of the JOINED line and silently swallows
+# every command after it.
+RUN set -eu; \
+    apt-get update; \
+    apt-get upgrade -y; \
+    apt-get install -y --no-install-recommends \
+        ca-certificates curl gnupg tzdata; \
+    curl -fsSL https://packagecloud.io/crowdsec/crowdsec/gpgkey -o /tmp/cs.key; \
+    gpg --dearmor -o /usr/share/keyrings/crowdsec.gpg /tmp/cs.key; \
+    FPR="$(gpg --show-keys --with-colons /tmp/cs.key | awk -F: '/^fpr:/ {print $10; exit}')"; \
+    echo "repository key fingerprint: $FPR"; \
+    if [ "$FPR" != "${CROWDSEC_GPG_FPR}" ]; then \
+        echo "FATAL: signing key is $FPR, expected ${CROWDSEC_GPG_FPR}" >&2; \
+        exit 1; \
+    fi; \
+    echo "deb [signed-by=/usr/share/keyrings/crowdsec.gpg] https://packagecloud.io/crowdsec/crowdsec/debian bookworm main" \
+        > /etc/apt/sources.list.d/crowdsec.list; \
+    apt-get update; \
+    printf '#!/bin/sh\nexit 0\n' > /usr/bin/systemctl; \
+    chmod +x /usr/bin/systemctl; \
+    apt-get install -y --no-install-recommends "crowdsec=${CROWDSEC_VERSION}"; \
+    rm -f /usr/bin/systemctl; \
+    apt-get purge -y gnupg; \
+    apt-get autoremove -y; \
+    rm -rf /var/lib/apt/lists/* /tmp/cs.key; \
+    cscli version
+
+# The Debian package starts CrowdSec under systemd, which is not present here.
+# It also registers a machine and an agent on first boot; in a container that
+# has to happen against the mounted data directory instead.
+COPY entrypoint.sh /usr/local/bin/rpm-crowdsec
+RUN chmod +x /usr/local/bin/rpm-crowdsec
+
+LABEL org.opencontainers.image.title="rpm-crowdsec" \
+      org.opencontainers.image.description="CrowdSec from the vendor's signed packages, on a Debian base" \
+      org.opencontainers.image.source="https://github.com/alessiobravi/rpm_improved" \
+      org.opencontainers.image.licenses="MIT" \
+      io.rpm.crowdsec-version="${CROWDSEC_VERSION}"
+
+EXPOSE 8080
+HEALTHCHECK --interval=20s --timeout=5s --start-period=30s \
+  CMD cscli lapi status >/dev/null 2>&1 || exit 1
+
+ENTRYPOINT ["/usr/local/bin/rpm-crowdsec"]

@@ -1,0 +1,22 @@
+{
+  "name": "rpm-ui",
+  "private": true,
+  "version": "0.1.0",
+  "scripts": {
+    "check": "node tools/check-hooks.mjs",
+    "build": "node tools/fonts.mjs && esbuild src/main.tsx --bundle --minify --target=es2020 --outfile=dist/app.js && cp index.html dist/index.html && cp -r public/. dist/"
+  },
+  "dependencies": {
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "@fontsource/dm-sans": "5.1.0",
+    "@fontsource/inter": "5.1.0",
+    "@fontsource/ibm-plex-mono": "5.1.1"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "typescript": "5.7.2",
+    "@types/react": "18.3.18",
+    "@types/react-dom": "18.3.5"
+  }
+}

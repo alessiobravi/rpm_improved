@@ -1,0 +1,102 @@
+# Changelog
+
+Notable changes, newest first. Dates are release dates.
+
+This project follows [semantic versioning](https://semver.org/) loosely
+while it is below 1.0: the interface may still change between minor
+versions, and anything that does will be said here plainly rather than
+left for you to find.
+
+## v0.5.6 — 2026-12-12
+
+The first public release.
+
+### Since v0.5.5
+
+- **CrowdSec is attributed properly.** It had one line in a dependency
+  list. The Hub content downloaded at runtime (MIT) and OWASP CRS as
+  packaged by CrowdSec (Apache 2.0) were not acknowledged at all, and
+  CRS is what inspects a request body when a site uses CrowdSec
+  AppSec.
+- **The enrolment command is readable.** It was rendered with the
+  one-time-code style — letter-spaced and centred for six digits of a
+  two-factor code — which made a `docker run` line unusable. It is a
+  selectable, copyable box.
+- **[Adding a proxy frontend](docs/FRONTENDS.md)** has its own page,
+  with a diagram of what happens, what the machine needs, and what
+  every refusal means. The release procedure moved out of the
+  installation guide to [MAINTAINING.md](docs/MAINTAINING.md), where
+  it is not in the way of people installing this.
+
+
+The first public release. v0.5.4 was tagged a few minutes earlier and
+its images were built before a link-local guard landed, so it is
+withdrawn rather than left as the thing people install.
+
+### Fixed since v0.5.4
+
+- **Enrolment refuses link-local addresses.** The control plane
+  fetches the agent address an operator types, which made an
+  administrator account a way to reach 169.254.169.254 — the cloud
+  metadata endpoint. Names are resolved rather than trusted, since a
+  hostname pointing at link-local is the obvious way around a check on
+  the literal. Private and public addresses still work: a fleet is
+  mostly private addresses.
+
+
+The first public release.
+
+### What it does
+
+- **nginx from distribution packages**, never a rebuilt one, with every
+  image built from source in this repository rather than pulled from a
+  third party ([ADR-006](docs/adr/0006-stock-nginx-only.md),
+  [ADR-012](docs/adr/0012-we-build-every-image-we-ship.md)).
+- **Protection per site** from CrowdSec or open-appsec, one engine per
+  host, with request bodies genuinely inspected: `auth_request` cannot
+  carry a body, so a `mirror` does. The inspection window is a setting
+  — 500&nbsp;ms by default, measured.
+- **The proxy's own access logs feed CrowdSec** over syslog, and only
+  the collections a reverse proxy can actually feed are offered.
+- **Let's Encrypt** issuance and renewal, http-01 and DNS-01, with the
+  transcript of every attempt kept.
+- **Multi-node**: one site across several proxies, each getting only
+  what is placed on it, with drift detection naming a hand-edit on any
+  node. Frontends are added from the Fleet screen with an enrolment
+  token: the new machine generates its own key, has a certificate
+  signed, and starts — nothing secret passes through the browser.
+- **An update badge** in the status bar when a newer release exists,
+  with every changelog between the installed version and the newest,
+  and the commands to take it.
+- **Secrets sealed at rest** with AES-256-GCM, keyed from
+  `DATA_ENCRYPTION_KEY`, which the shipped compose file requires.
+- **One command to install, the same command to upgrade.**
+
+### Known limits
+
+- A reload opens a brief window where requests pass uninspected
+  ([ADR-011](docs/adr/0011-reload-opens-a-waf-gap.md)).
+- Key rotation for sealed values is not implemented; changing the key
+  means re-sealing by hand.
+- The control plane connects *in* to each frontend on 9443, so a
+  frontend behind NAT cannot yet join a fleet. Reversing that is
+  [ADR-013](docs/adr/0013-shared-waf-profiles-and-dial-out-agents.md),
+  accepted and unbuilt.
+- Log-based banning is verified as far as bucket-filling. The threshold
+  crossing needs a public address, which a private lab cannot provide.
+
+### Verification
+
+205 regression checks against a real proxy, a real agent and a real
+public HTTPS endpoint. Four sections are skipped and each prints what
+it needs. Endpoint and environment references are generated from the
+source: 209 routes, 67 variables.
+
+### Not in this release
+
+An earlier design activated a change and then attacked the proxy to
+prove it was still blocking, rolling the change back when the attack
+got through. It was removed before publication: an apply that undoes
+itself, for a check nobody asked for at that moment, is a surprise in
+the worst possible place. The measurement that motivated it is kept in
+ADR-011.

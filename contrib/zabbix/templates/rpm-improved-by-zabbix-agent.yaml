@@ -1,0 +1,255 @@
+zabbix_export:
+  version: '7.0'
+  template_groups:
+    - uuid: ffb9984ab53a571b42951ca63ce41ecf
+      name: Templates/Applications
+  templates:
+    - uuid: 214abb63ab203cc55e524fa0ffcf55e1
+      template: 'RPM Improved by Zabbix agent'
+      name: 'RPM Improved by Zabbix agent'
+      description: |
+        Watches RPM Improved's own work: whether configuration reaches the
+        proxies, whether they are still enforcing, whether certificates renew,
+        whether backups happen, and how hard each site is being attacked.
+
+        Needs the collector from contrib/zabbix on the Docker host and the
+        read-only database role from sql/zbx_monitor.sql.
+
+        Any item reporting -1 means the collector could not read that value.
+        That is an alarm of its own: 'could not tell' is not 'nothing wrong'.
+      groups:
+        - name: Templates/Applications
+      items:
+        - uuid: 37d373aaa49d6a76dbf5468dfaec4394
+          name: 'Collector: database reachable'
+          key: 'rpm.probe'
+          delay: 1m
+          description: 'The collector answered. 0 means it could not reach the database at all.'
+        - uuid: 0146eaa483c1faa34427a828e9db054b
+          name: 'Proxies: enabled'
+          key: 'rpm.nodes_total'
+          delay: 5m
+          description: 'Enabled proxies in the fleet.'
+        - uuid: 64e3649771ff8bfca4620750b9c242a7
+          name: 'Proxies: not reporting'
+          key: 'rpm.nodes_down'
+          delay: 1m
+          description: 'Enabled proxies not seen for three minutes.'
+        - uuid: 4faa041295546ea880534ca133f31a1d
+          name: 'Proxies: WAF not enforcing'
+          key: 'rpm.waf_not_enforcing'
+          delay: 1m
+          description: 'Proxies whose last deployment reported the protection attachment not enforcing. The proxy is up; it is simply not inspecting anything.'
+        - uuid: af6006eeea368951a3065677f1252d08
+          name: 'Config: staged, not applied'
+          key: 'rpm.pending_changes'
+          delay: 5m
+          description: 'Revisions waiting for somebody to apply them.'
+        - uuid: 0b30c0b1f338be04b8e23d4f5b64ef63
+          name: 'Config: applies failed (24h)'
+          key: 'rpm.failed_applies'
+          delay: 5m
+          description: 'Revisions that failed in the last day.'
+        - uuid: 6500bdc0cb7c89651135147cafcb0bab
+          name: 'Config: trial waiting to roll back'
+          key: 'rpm.trial_armed'
+          delay: 1m
+          description: 'An apply trial is armed. If the panel dies holding one, the fleet reverts on its own.'
+        - uuid: f30bbcac9c3557bee26456c47df0a6a0
+          name: 'Backup: age of the last good one'
+          key: 'rpm.backup_age'
+          delay: 10m
+          units: s
+          description: 'Seconds since a backup last succeeded. A very large value means never.'
+        - uuid: 066123ba3b4fb387b84cc8ffa582aa4d
+          name: 'Backup: last attempt succeeded'
+          key: 'rpm.backup_result'
+          delay: 10m
+          description: '1 if the most recent attempt worked.'
+        - uuid: fea14c884b599d4e4f0f3ff9d7fbaac1
+          name: 'Certificates: inside 14 days'
+          key: 'rpm.certs_expiring'
+          delay: 1h
+          description: 'Certificates expiring within a fortnight.'
+        - uuid: 0e0b051c6ef94d328c717b39960455eb
+          name: 'Certificates: renewal erroring'
+          key: 'rpm.certs_failing'
+          delay: 1h
+          description: 'Auto-renewing certificates whose last attempt recorded an error.'
+        - uuid: 3b388df693d349e561fd401959ce820c
+          name: 'GeoIP: age of the database'
+          key: 'rpm.geoip_age'
+          delay: 6h
+          units: d
+          description: 'Days since the country database was BUILT by its publisher, not since it was uploaded here.'
+        - uuid: 57628f43d1f0ecd6ce8e04e0ff3dede4
+          name: 'Sign-ins: failed (15m)'
+          key: 'rpm.logins_failed'
+          delay: 1m
+          description: 'Failed sign-ins to the panel in the last quarter hour.'
+        - uuid: d8b0ab27751f0476fa712054d5d545d9
+          name: 'Attacks: refused (1h)'
+          key: 'rpm.attacks_blocked'
+          delay: 5m
+          description: 'Requests the protection engine refused in the last hour.'
+        - uuid: 49cd3d62ee7e2203626dd19b4ada4d24
+          name: 'Attacks: recorded only (1h)'
+          key: 'rpm.attacks_detected'
+          delay: 5m
+          description: 'Requests recorded and let through in the last hour.'
+        - uuid: 569b2b44a6591fb975ba53823e58e2fa
+          name: 'Unblock requests waiting'
+          key: 'rpm.unblock_open'
+          delay: 10m
+          description: 'People who asked to be unblocked and have not been answered.'
+      discovery_rules:
+        - uuid: df51dfd33f869369705eb70c74ef470d
+          name: 'Sites this fleet serves'
+          key: 'rpm.discovery'
+          delay: 10m
+          description: 'Enabled proxy hosts. A disabled site is not discovered: its items would be permanently stale and would alarm about a site nobody is running.'
+          item_prototypes:
+            - uuid: 986d872e98bcaff6aceba47443557cfd
+              name: '{#SITE}: days to certificate expiry'
+              key: 'rpm.cert_days[{#SITEID}]'
+              delay: 1h
+              units: d
+              description: 'A very large value means the site has no certificate, which is not a fault.'
+            - uuid: 881058a55160887e6877a1dadf01a41a
+              name: '{#SITE}: backend answering'
+              key: 'rpm.backend_up[{#SITEID}]'
+              delay: 1m
+              description: '1 if the last health check reached the backend.'
+            - uuid: 1b2baad7092d93a57fc0711d0735fa6e
+              name: '{#SITE}: backend response time'
+              key: 'rpm.backend_ms[{#SITEID}]'
+              delay: 1m
+              units: ms
+              description: 'How long the backend took on the last check.'
+            - uuid: 9e5ed1a7a417187093737a86a7b8cd99
+              name: '{#SITE}: attacks a minute'
+              key: 'rpm.attacks_min[{#SITEID}]'
+              delay: 1m
+              description: 'Attacks recorded against this site in the last minute.'
+            - uuid: bcbb649e004a459814b38ca4bf173621
+              name: '{#SITE}: name resolves here'
+              key: 'rpm.dns_ok[{#SITEID}]'
+              delay: 10m
+              description: '1 if the site''s name resolves to this fleet.'
+          trigger_prototypes:
+            - uuid: 8fd7cdebc3f3afa94a6e19b82f0734be
+              expression: 'last(/RPM Improved by Zabbix agent/rpm.backend_up[{#SITEID}])=0'
+              name: '{#SITE}: the backend is not answering'
+              priority: AVERAGE
+              description: 'Visitors see 502 unless another backend in the pool is serving.'
+            - uuid: 22836b1bee07605df3054fcc72126210
+              expression: 'last(/RPM Improved by Zabbix agent/rpm.cert_days[{#SITEID}])<{$RPM.CERT.WARN}'
+              name: '{#SITE}: the certificate expires in under {$RPM.CERT.WARN} days'
+              priority: WARNING
+            - uuid: 130f050f3ef2253bc9b64c30ef7cf5b4
+              expression: 'last(/RPM Improved by Zabbix agent/rpm.cert_days[{#SITEID}])<{$RPM.CERT.HIGH}'
+              name: '{#SITE}: the certificate expires in under {$RPM.CERT.HIGH} days'
+              priority: HIGH
+            - uuid: 9c128611cacfd5f656c8aa64703e1196
+              expression: 'min(/RPM Improved by Zabbix agent/rpm.attacks_min[{#SITEID}],5m)>{$RPM.ATTACKS.MAX}'
+              name: '{#SITE}: is being attacked'
+              priority: WARNING
+              description: 'Sustained for five minutes, so a single scan does not page anyone.'
+            - uuid: 4839fcf86a5c66c38b6a9560a83a14f7
+              expression: 'last(/RPM Improved by Zabbix agent/rpm.dns_ok[{#SITEID}])=0'
+              name: '{#SITE}: the name does not resolve here'
+              priority: INFO
+              description: 'The site is configured but its name points somewhere else, so nothing reaches it.'
+      triggers:
+        - uuid: 15b4e8e0c1e2ba7812c7082754430e5c
+          expression: 'last(/RPM Improved by Zabbix agent/rpm.probe)=0'
+          name: 'RPM Improved: the collector cannot read the database'
+          priority: HIGH
+          description: 'Nothing below this can be trusted while it is firing. Check the role, the container name and the sudoers rule.'
+        - uuid: c39fa1b159e4c19facd5d21ed83aec97
+          expression: 'last(/RPM Improved by Zabbix agent/rpm.nodes_down)>0'
+          name: 'RPM Improved: a proxy is not reporting'
+          priority: HIGH
+          description: 'A proxy has not been seen for three minutes. Sites it serves may still be up; what is certain is that changes will not reach it.'
+        - uuid: 083ff9663f953792ceb46a44ca5f2da8
+          expression: 'last(/RPM Improved by Zabbix agent/rpm.waf_not_enforcing)>0'
+          name: 'RPM Improved: a proxy is up but not enforcing'
+          priority: HIGH
+          description: 'The protection attachment is not enforcing on at least one proxy. Traffic is being served unexamined, and every other check still looks green.'
+        - uuid: 471b55a189358d6b30895d905fc1e76f
+          expression: 'min(/RPM Improved by Zabbix agent/rpm.pending_changes,1h)>{$RPM.PENDING.MAX}'
+          name: 'RPM Improved: changes have been staged and not applied'
+          priority: WARNING
+          description: 'Configuration has been waiting an hour. Somebody edited and walked away, or an apply is failing silently.'
+        - uuid: c92da99e788e51423a5a3bea180780a7
+          expression: 'last(/RPM Improved by Zabbix agent/rpm.failed_applies)>0'
+          name: 'RPM Improved: an apply failed'
+          priority: AVERAGE
+          description: 'A revision failed to apply in the last day.'
+        - uuid: af406b6e8948e7a73e5ec0f96eb73f43
+          expression: 'last(/RPM Improved by Zabbix agent/rpm.backup_age)>{$RPM.BACKUP.WARN}'
+          name: 'RPM Improved: no successful backup for {$RPM.BACKUP.WARN}'
+          priority: WARNING
+          description: 'An enormous value means a backup has never succeeded, which is the same alarm.'
+        - uuid: a3f20ff23f7c1ae42225abd1afc7780f
+          expression: 'last(/RPM Improved by Zabbix agent/rpm.backup_age)>{$RPM.BACKUP.HIGH}'
+          name: 'RPM Improved: no successful backup for {$RPM.BACKUP.HIGH}'
+          priority: HIGH
+        - uuid: a7ff0ee41a6bfea0525678ab5bb87904
+          expression: 'last(/RPM Improved by Zabbix agent/rpm.backup_result)=0'
+          name: 'RPM Improved: the last backup attempt failed'
+          priority: AVERAGE
+        - uuid: 36b39c08ef1a352e75752a13f66d5e3e
+          expression: 'last(/RPM Improved by Zabbix agent/rpm.certs_failing)>0'
+          name: 'RPM Improved: a certificate renewal is erroring'
+          priority: AVERAGE
+          description: 'Auto-renew is on and the last attempt recorded an error. Expiry is a deadline, so this is worth looking at before the expiry trigger fires.'
+        - uuid: af0bff3555f052a732c4468fcb274813
+          expression: 'last(/RPM Improved by Zabbix agent/rpm.certs_expiring)>0'
+          name: 'RPM Improved: a certificate expires within 14 days'
+          priority: WARNING
+        - uuid: f70135c75706a1654d72b928d60bec58
+          expression: 'last(/RPM Improved by Zabbix agent/rpm.geoip_age)>{$RPM.GEOIP.MAX}'
+          name: 'RPM Improved: the GeoIP database is {$RPM.GEOIP.MAX} days old'
+          priority: WARNING
+          description: 'Country assignments drift as addresses are reallocated. A stale database puts real visitors in the wrong country, in both directions.'
+        - uuid: 07b994ddba456b4c71c0b5e0995e36ca
+          expression: 'min(/RPM Improved by Zabbix agent/rpm.logins_failed,15m)>={$RPM.LOGINS.MAX}'
+          name: 'RPM Improved: sign-ins are failing'
+          priority: WARNING
+          description: 'Sustained for a quarter of an hour, so one person mistyping a password does not raise it.'
+        - uuid: d4a0c73b89b10220d93f42f25eaca38f
+          expression: 'min(/RPM Improved by Zabbix agent/rpm.unblock_open,24h)>0'
+          name: 'RPM Improved: unblock requests are going unanswered'
+          priority: INFO
+          description: 'Somebody asked to be let back in a day ago and nobody has decided. They lapse on their own, which is not the same as being answered.'
+        - uuid: 54c8eaa2dc8b63b9266c47d662630d6c
+          expression: 'last(/RPM Improved by Zabbix agent/rpm.nodes_down)=-1 or last(/RPM Improved by Zabbix agent/rpm.pending_changes)=-1 or last(/RPM Improved by Zabbix agent/rpm.certs_expiring)=-1 or last(/RPM Improved by Zabbix agent/rpm.logins_failed)=-1'
+          name: 'RPM Improved: a counter could not be read'
+          priority: WARNING
+          description: '-1 means the collector could not read that value: a missing grant, a renamed column, a query that timed out. It is never reported as 0, because ''could not tell'' must not look like ''nothing wrong''.'
+      macros:
+        - macro: '{$RPM.BACKUP.WARN}'
+          value: '172800'
+          description: 'No good backup for two days.'
+        - macro: '{$RPM.BACKUP.HIGH}'
+          value: '604800'
+          description: 'No good backup for a week.'
+        - macro: '{$RPM.PENDING.MAX}'
+          value: '0'
+          description: 'Staged revisions tolerated for an hour before warning.'
+        - macro: '{$RPM.LOGINS.MAX}'
+          value: '5'
+          description: 'Failed sign-ins in 15 minutes before warning.'
+        - macro: '{$RPM.GEOIP.MAX}'
+          value: '120'
+          description: 'Days before the country database counts as stale.'
+        - macro: '{$RPM.CERT.WARN}'
+          value: '14'
+          description: 'Days to expiry for a warning.'
+        - macro: '{$RPM.CERT.HIGH}'
+          value: '7'
+          description: 'Days to expiry for a high alarm.'
+        - macro: '{$RPM.ATTACKS.MAX}'
+          value: '60'
+          description: 'Attacks a minute at one site before warning.'

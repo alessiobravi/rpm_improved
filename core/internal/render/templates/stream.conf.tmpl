@@ -1,0 +1,15 @@
+# stream {{.ID}}: :{{.IncomingPort}} -> {{.ForwardingHost}}:{{.ForwardingPort}}
+{{- if .TCP }}
+server {
+    listen {{ .IncomingPort }};
+    proxy_pass {{ .ForwardingHost }}:{{ .ForwardingPort }};
+    proxy_connect_timeout 10s;
+}
+{{- end }}
+{{- if .UDP }}
+server {
+    listen {{ .IncomingPort }} udp;
+    proxy_pass {{ .ForwardingHost }}:{{ .ForwardingPort }};
+    proxy_timeout 30s;
+}
+{{- end }}

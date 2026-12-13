@@ -1,0 +1,31 @@
+# secrets — never commit
+.gh_token
+
+# Local-only working notes. These may reference a production system and real
+# customer data; they must never reach the repository.
+LOCAL-*.md
+docs/local/
+*.screenshot.*
+*.pem
+*.key
+!**/testdata/*.key
+.env
+.env.*
+!.env.example
+secrets/
+!core/internal/secrets/
+!core/internal/secrets/**
+
+# build output
+/bin/
+/dist/
+build_out/
+node_modules/
+ui/dist/
+*.so
+
+# local state
+data/
+bundles/
+*.log
+.DS_Store

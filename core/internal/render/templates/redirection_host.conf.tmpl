@@ -1,0 +1,32 @@
+# redirection host {{.ID}}
+server {
+    listen {{ if .Certificate }}443 ssl{{ if .HTTP2 }}; http2 on{{ end }}{{ else }}80{{ end }};
+    server_name {{ range $i, $d := .Domains }}{{if $i}} {{end}}{{$d}}{{ end }};
+{{- if .Certificate }}
+    ssl_certificate     {{ .Certificate.CertPath }};
+    ssl_certificate_key {{ .Certificate.KeyPath }};
+{{- if .HSTS }}
+    add_header Strict-Transport-Security "max-age=63072000{{ if .HSTSSubdomains }}; includeSubDomains{{ end }}; preload" always;
+{{- end }}
+{{- end }}
+{{- if .BlockExploits }}
+    location ~* "(eval\()|(base64_)|(\[|\%5B)" { return 403; }
+{{- end }}
+    # forward_scheme "auto" keeps the visitor's scheme rather than forcing one,
+    # which avoids an http -> https -> http bounce behind another proxy.
+    return {{ .ForwardHTTPCode }} {{ if eq .ForwardScheme "auto" }}$scheme{{ else }}{{ .ForwardScheme }}{{ end }}://{{ .ForwardDomainName }}{{ if .PreservePath }}$request_uri{{ end }};
+{{- if .AdvancedConfig }}
+
+{{ .AdvancedConfig }}
+{{- end }}
+{{- range $code := .ErrorCodes }}
+    error_page {{ $code }} /__rpm_e{{ $code }};
+    location = /__rpm_e{{ $code }} {
+        internal;
+        alias /var/lib/rpm/current/pages/error-{{ $code }}.html;
+        default_type text/html;
+        ssi on;
+        add_header Cache-Control "no-store" always;
+    }
+{{- end }}
+}
