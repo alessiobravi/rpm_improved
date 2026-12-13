@@ -28,6 +28,26 @@ product whose job is to refuse things. A WAF that serves an attack
 because it was busy has not failed safe; it has failed quietly, and the
 request it let through is the one that mattered.
 
+> **If the inspection agent dies, the node stops serving.** Not with a
+> refusal — with nothing at all. nginx workers wait for a verdict that
+> is never coming, every site on the node included, and they go on
+> waiting after the agent comes back. Measured, not guessed: four
+> requests during an agent outage returned no response, and the node
+> was still dead a minute after the agent was running again.
+>
+> Recovery is one command:
+>
+> ```
+> docker compose restart rpm-proxy
+> ```
+>
+> This is the price of `RPM_WAF_FAIL_MODE=closed`, and it is deliberate
+> here: a product that exists to refuse attacks should not serve them
+> because its engine was busy. If a node-wide outage is the worse
+> failure for you, set `RPM_WAF_FAIL_MODE=open` — open-appsec's own
+> default — and an agent crash costs inspection instead of uptime.
+
+
 `RPM_WAF_FAIL_MODE=open` restores the upstream behaviour. Prefer it if
 an occasional refused request costs you more than an occasional
 unexamined one.

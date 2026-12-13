@@ -101,6 +101,19 @@ PY
       # pick it up. The orchestrator supervises it and brings it back.
       if pkill -f cp-nano-http-transaction-handler 2>/dev/null; then
         echo "set-fail-open: restarted the transaction handler to apply it"
+        # Wait for it. While the handler is down the attachment has
+        # nobody to ask, and under fail-closed nginx does not refuse
+        # those requests -- it waits, and goes on waiting after the
+        # handler returns. A proxy restarted inside that gap serves
+        # nothing until it is restarted again, which is a strange way
+        # to learn that a setting was applied.
+        w=0
+        while [ "$w" -lt 60 ]; do
+          pgrep -f cp-nano-http-transaction-handler >/dev/null 2>&1 && break
+          sleep 1
+          w=$((w + 1))
+        done
+        [ "$w" -lt 60 ] || echo "set-fail-open: the handler has not come back" >&2
       fi
       ;;
     2) : ;;  # already what we want
