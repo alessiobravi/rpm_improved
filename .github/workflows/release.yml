@@ -27,7 +27,10 @@ name: Publish a release
 # where a release says what it is, and anything else worth saying about
 # one is agreed before the tag is pushed rather than written into this
 # file months earlier.
-run-name: Release ${{ github.ref_name }}
+# The subtitle is set per release and approved before the tag is
+# pushed. Change it when you cut the next one, or drop it back to the
+# bare "Release <tag>" if that release does not need one.
+run-name: "Release ${{ github.ref_name }} — WAF enforcement and failure behaviour"
 
 on:
   push:
