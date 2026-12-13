@@ -7,7 +7,35 @@ while it is below 1.0: the interface may still change between minor
 versions, and anything that does will be said here plainly rather than
 left for you to find.
 
-## v0.5.9 — 2026-12-13
+## v0.6.0 — 2026-12-13
+
+The first public release. v0.5.9 is withdrawn: its protection did not
+protect anything.
+
+### Why v0.5.9 is withdrawn
+
+- **open-appsec was given its policy in a directory it does not read.**
+  The agent loads `/etc/cp/conf/local_policy.yaml`, which it creates
+  itself; we wrote to `/ext/appsec`. The policy was rendered correctly
+  on every apply and ignored, while the panel showed whichever profile
+  had been chosen. No site was ever inspected by it.
+- **CrowdSec never registered with the Central API.** Console
+  enrolment was refused and the community blocklist — which is what
+  CAPI provides — was absent.
+- **Attack events had nowhere to go.** `RPM_EVENTS_TARGET` was unset,
+  so the Attacks screen stayed empty on an installation that was
+  refusing requests.
+- **The default profile did not block.** A new host took
+  "Prevent-high", whose mode is prevent-*learn*: it builds a model and
+  lets everything through while the dashboard counts the site as
+  protected. The default is "Prevent, critical only" now.
+- The CrowdSec console panel offered to enrol when a key was already
+  stored, and its refresh control sat apart from the other actions.
+
+Verified on a brand new database: one tenant, one node, eleven
+profiles, a default that prevents, the policy reaching the agent, an
+attack refused and the site served.
+
 
 The first public release. v0.5.8 is withdrawn: on a fresh
 installation the WAF could not be selected and IP reputation did
