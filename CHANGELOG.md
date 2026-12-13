@@ -7,6 +7,18 @@ while it is below 1.0: the interface may still change between minor
 versions, and anything that does will be said here plainly rather than
 left for you to find.
 
+## v0.6.1 — 2026-12-13
+
+### Fixed since v0.6.0
+
+- **CrowdSec no longer crash-loops when it cannot reach the hub.** It
+  exits `FATAL invalid hub index` without one, and the image shipped
+  an empty hub directory — so a host behind restricted egress, or one
+  that met the CDN's 403 under load, got no reputation engine and a
+  restart loop. The index is fetched at build time, and if there is
+  still none at startup an empty one is written: empty parses, so the
+  container starts and the next update fills it in.
+
 ## v0.6.0 — 2026-12-13
 
 The first public release. v0.5.9 is withdrawn: its protection did not
