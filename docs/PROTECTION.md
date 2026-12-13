@@ -8,6 +8,25 @@
 > minute, then test. Restarting the proxy does not speed this up; it
 > resets the attachment and makes the wait longer.
 
+### When the engine lets something through
+
+open-appsec fails open by design: if a verdict does not arrive in time,
+the request is passed. That is its default and it is not ours to
+remove, but it is worth knowing when it happens.
+
+| | |
+|---|---|
+| A verdict is slower than the window | the request passes. `RPM_WAF_FAIL_OPEN_MS`, 500ms here against the attachment's shipped 50ms |
+| Five failed inspections in 20 seconds | global fail-open for a minute, then five and ten on repeats — "transparency mode" |
+| Agent CPU above 85% | fail-open until it falls back under 60%, sampled every five seconds |
+
+Nginx Proxy Manager's own open-appsec integration runs the same
+attachment and the same agent and configures none of this, so it
+inspects on the 50ms default. The window is a trade: longer waits cost
+latency on every request, and failing closed instead would refuse real
+traffic whenever the engine is slow.
+
+
 What inspects a request, how a site is switched between those
 inspectors, and what each one can and cannot see.
 
