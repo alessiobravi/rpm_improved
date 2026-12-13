@@ -7,7 +7,39 @@ while it is below 1.0: the interface may still change between minor
 versions, and anything that does will be said here plainly rather than
 left for you to find.
 
-## v0.5.8 — 2026-12-13
+## v0.5.9 — 2026-12-13
+
+The first public release. v0.5.8 is withdrawn: on a fresh
+installation the WAF could not be selected and IP reputation did
+nothing.
+
+### Why v0.5.8 is withdrawn
+
+Everything here was found by installing it and then using the panel.
+
+- **No WAF profiles.** The host editor builds its engine list from the
+  profiles in the database, and the migrations that seed them read
+  `FROM tenant t` — which matches nothing on a fresh database, because
+  the tenant is created at startup, after migrations run. open-appsec,
+  the main protection, could not be chosen at all.
+- **IP reputation rendered to nothing.** Turning it on for a host
+  changed no configuration, so there was nothing in the diagram and
+  nothing to apply. Rendering is gated on a global switch the compose
+  file never set, and CrowdSec itself sat behind an opt-in profile
+  while the panel offered its features regardless.
+- **The CrowdSec panel could read but not write.** It said so, and
+  named the two variables it needed; nothing set them. A bouncer key
+  only queries decisions — adding or removing one needs a machine
+  account.
+- **Error pages** carry the mark at the size the refusal page uses.
+- **The flow map** drew a frontend column for a fleet of one.
+
+### Keys
+
+`deploy/lab/compose.yaml` carried a working bouncer key and machine
+password as literals. Both come from the environment now. A key in a
+published file is a disclosed key, whatever it guards.
+
 
 The first public release. v0.5.7 is withdrawn: almost nothing in
 `.env` reached the software, no installation could be upgraded, and
