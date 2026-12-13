@@ -79,8 +79,20 @@ export function LiveAttacks({ initialHost }: { initialHost?: string }) {
   // A tail shows the end of the file before it follows it. Without
   // this the feed sat empty next to a map full of attacks, which
   // reads as broken rather than as "nothing since you opened this".
+  // Attacks, or everything the engine wrote down.
+  //
+  // A host in a detect profile records whatever it finds faintly odd,
+  // which for this panel is its own API calls -- they arrived here as
+  // a live tail of "attacks" that were nothing of the sort. High and
+  // critical is what the engine was confident about, and that is the
+  // default; the rest is one selection away and still recorded.
+  const [onlyAttacks, setOnlyAttacks] = useState(true);
+  const onlyAttacksRef = useRef(onlyAttacks);
+  useEffect(() => { onlyAttacksRef.current = onlyAttacks; }, [onlyAttacks]);
+  const bySeverity = (f: Live) =>
+    !onlyAttacks || ['high', 'critical'].includes((f.severity || '').toLowerCase());
   useEffect(() => {
-    get<Live[]>("/events?limit=60&min_severity=High")
+    get<Live[]>(`/events?limit=60${onlyAttacks ? "&min_severity=High" : ""}`)
       .then((rows) => setFeed(rows.filter((r) => !!r.source_ip)))
       .catch(() => {});
   }, []);
@@ -93,6 +105,11 @@ export function LiveAttacks({ initialHost }: { initialHost?: string }) {
         const env = JSON.parse(m.data);
         if (env.kind !== "attack" || pausedRef.current) return;
         const p: Live = env.payload;
+        // The stream carries everything the engine recorded. Filtering
+        // only the rendered list would leave the 300-row cap full of
+        // detections nobody asked to see, pushing the real ones out.
+        if (onlyAttacksRef.current &&
+            !["high", "critical"].includes((p.severity || "").toLowerCase())) return;
         setFeed((f) => {
           // Capped: a scanner can produce thousands a minute, and a
           // browser holding all of them stops being a browser.
@@ -270,7 +287,15 @@ export function LiveAttacks({ initialHost }: { initialHost?: string }) {
       </>)}
     </div>
 
-    <Sec t="As it happens" n={shown.length ? `${shown.length} held` : "waiting"} />
+    <div className="row" style={{ justifyContent: "space-between", alignItems: "baseline" }}>
+      <Sec t="As it happens" n={shown.length ? `${shown.length} held` : "waiting"} />
+      <select className="sel" value={onlyAttacks ? "attacks" : "all"}
+        onChange={(e) => setOnlyAttacks(e.target.value === "attacks")}
+        title="A host set to detect records anything it finds faintly odd, including ordinary application traffic. This chooses which of it appears here.">
+        <option value="attacks">identified as an attack</option>
+        <option value="all">everything recorded</option>
+      </select>
+    </div>
     <div className="card" style={{ padding: 0, overflow: "hidden" }}>
       {shown.length === 0 ? (
         <p className="state" style={{ margin: 0, padding: 16 }}>

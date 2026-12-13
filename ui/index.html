@@ -210,6 +210,18 @@ select option{background:var(--card);color:var(--ink)}
    rather than an error -- an error is something that went wrong, and
    this is a choice with two defensible answers. Sized to the text it
    sits in and nudged down a hair to sit on the baseline. */
+/* A chart with a single sample.
+   A line needs two points; one measurement is still worth printing, and
+   a small installation may have only one for days. The figure with a
+   dot says what was measured without drawing a trend that does not
+   exist yet. */
+.onesample{padding:4px 2px}
+.onesample-row{display:flex;align-items:baseline;gap:9px;padding:5px 0}
+.onesample-dot{width:9px;height:9px;border-radius:50%;flex:none}
+.onesample-label{color:var(--dim);font-size:13px}
+.onesample-value{margin-left:auto;font-family:var(--mono);font-size:15px;
+  font-weight:600;color:var(--ink)}
+
 /* A command to copy and run.
    Not .code -- that is the one-time-code style, letter-spaced and
    centred for six digits, which turned a docker run line into poetry.

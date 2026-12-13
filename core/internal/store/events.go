@@ -77,6 +77,23 @@ func (s *Store) InsertWAFEvent(ctx context.Context, tenant int64, e WAFEventIn) 
 	if internal {
 		return nil
 	}
+	// Only what the engine was confident about.
+	//
+	// Every detection used to be rolled up, so a host in a detect
+	// profile counted its own ordinary traffic: the attack map read
+	// "25.8% of all traffic was an attack" on an installation whose
+	// attacks were 32 events out of 15,562 requests. The Attacks
+	// screen, the map and the live feed all treat high and critical as
+	// an attack; a tile that says "was an attack" has to mean the same
+	// thing or it is simply wrong.
+	//
+	// The event itself is still stored and still readable at any
+	// severity. This is the tally, not the record.
+	switch strings.ToLower(e.Severity) {
+	case "high", "critical":
+	default:
+		return nil
+	}
 	blocked, detected := 0, 1
 	if e.Action == "Prevent" {
 		blocked, detected = 1, 0

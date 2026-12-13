@@ -313,16 +313,29 @@ export function LineChart({ series, height = 140, unit = "", yMax, yFloor, label
 
   const n = Math.max(...series.map((s) => s.points.length), 0);
   if (!n) return <p className="state">Nothing recorded yet.</p>;
-  // A line needs two points. One sample draws nothing, and a pointer
-  // over nothing still reported a value — a number with no line
-  // behind it, which is the kind of thing people quote back at you.
+  // A line needs two points, but one measurement is still a
+  // measurement, and a small installation may have only one for days.
+  // It used to say so and draw nothing, which read as though the
+  // feature were broken rather than young. So the value is shown as a
+  // figure with a dot on the axis: no line implied, nothing invented,
+  // and the chart appears the moment a second sample lands.
   const drawable = n > 1 && series.some((s) => s.points.length > 1);
   if (!drawable) {
     return (
-      <p className="state">
-        Only one sample so far. A line needs two — this fills in as the next
-        one arrives.
-      </p>
+      <div className="onesample">
+        {series.filter((s) => s.points.length).map((s) => (
+          <div key={s.label} className="onesample-row">
+            <span className="onesample-dot" style={{ background: s.colour }} />
+            <span className="onesample-label">{s.label}</span>
+            <span className="onesample-value">
+              {s.points[s.points.length - 1].toLocaleString()}{unit}
+            </span>
+          </div>
+        ))}
+        <p className="hint" style={{ margin: "8px 0 0" }}>
+          One sample so far. The line appears when the next one arrives.
+        </p>
+      </div>
     );
   }
   const max = yMax ?? Math.max(1, ...series.flatMap((s) => s.points));
