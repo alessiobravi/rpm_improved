@@ -66,7 +66,13 @@ RUN apk update && apk upgrade --no-cache && apk add --no-cache go
 WORKDIR /src
 COPY agent/ ./
 ENV CGO_ENABLED=0 GOFLAGS=-trimpath
-RUN go build -ldflags="-s -w" -o /out/reload-agent ./cmd/reload-agent
+# Stamped like rpm-core's binary is. Without this every agent in the
+# fleet reported "dev" whatever release it came from -- in the column
+# whose whole job is to say what each frontend is running.
+ARG RPM_VERSION=dev
+RUN go build \
+      -ldflags="-s -w -X github.com/alessiobravi/rpm_improved/proxy/agent/internal/protocol.AgentVersion=${RPM_VERSION}" \
+      -o /out/reload-agent ./cmd/reload-agent
 
 # -------------------------------------------------------------- runtime
 FROM nginx-base AS runtime
