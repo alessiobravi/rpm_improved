@@ -26,6 +26,17 @@ func (s *Store) AttackSources(ctx context.Context, tenant int64, hostID *int64, 
 		  AND at > now() - make_interval(hours => $3)
 		  AND ($2::bigint IS NULL OR proxy_host_id = $2)
 		  AND source_ip <> ''
+		  -- Attacks, not everything inspected.
+		  --
+		  -- A host in a detect profile records whatever the engine finds
+		  -- faintly odd, which for an application of any size is mostly its
+		  -- own traffic: one installation here held 3873 Medium detections
+		  -- against 28 High and 4 Critical. Plotted without a floor, the map
+		  -- showed ordinary requests as attacks and the countries they came
+		  -- from as sources. The quieter detections are still recorded and
+		  -- still readable on the Attacks screen; they are not what a map of
+		  -- attacks is for.
+		  AND lower(coalesce(severity,'')) IN ('high','critical')
 		GROUP BY source_ip`, tenant, hostID, hours)
 	if err != nil {
 		return nil, err

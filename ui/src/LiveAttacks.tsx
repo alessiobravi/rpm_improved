@@ -80,7 +80,7 @@ export function LiveAttacks({ initialHost }: { initialHost?: string }) {
   // this the feed sat empty next to a map full of attacks, which
   // reads as broken rather than as "nothing since you opened this".
   useEffect(() => {
-    get<Live[]>("/events?limit=60")
+    get<Live[]>("/events?limit=60&min_severity=High")
       .then((rows) => setFeed(rows.filter((r) => !!r.source_ip)))
       .catch(() => {});
   }, []);

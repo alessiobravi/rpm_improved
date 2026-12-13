@@ -41,6 +41,17 @@ func (s *Store) RecentAttacks(ctx context.Context, tenant int64, hostID *int64, 
 		WHERE e.tenant_id=$1 AND NOT e.internal
 		  AND e.at > now() - make_interval(hours => $2)
 		  AND ($3::bigint IS NULL OR e.proxy_host_id = $3)
+		  -- Attacks, not everything inspected.
+		  --
+		  -- A host in a detect profile records whatever the engine finds
+		  -- faintly odd, which for an application of any size is mostly its
+		  -- own traffic: one installation here held 3873 Medium detections
+		  -- against 28 High and 4 Critical. Plotted without a floor, the map
+		  -- showed ordinary requests as attacks and the countries they came
+		  -- from as sources. The quieter detections are still recorded and
+		  -- still readable on the Attacks screen; they are not what a map of
+		  -- attacks is for.
+		  AND lower(coalesce(e.severity,'')) IN ('high','critical')
 		ORDER BY e.at DESC
 		LIMIT $4`, tenant, hours, hostID, limit)
 	if err != nil {
