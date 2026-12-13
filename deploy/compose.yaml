@@ -87,6 +87,12 @@ services:
       - .env
     environment:
       - RPM_WAF_FAIL_OPEN_MS=${RPM_WAF_FAIL_OPEN_MS:-500}
+      # What happens when a verdict does not arrive in time: refuse, or
+      # serve. open-appsec serves, and so does Nginx Proxy Manager. This
+      # refuses, because a WAF that lets an attack through because it
+      # was busy has failed quietly rather than safely. Set it to "open"
+      # to prefer availability over certainty.
+      - RPM_WAF_FAIL_MODE=${RPM_WAF_FAIL_MODE:-closed}
       - autoPolicyLoad=true
       - registered_server=NGINX
       - user_email=${APPSEC_USER_EMAIL:-}

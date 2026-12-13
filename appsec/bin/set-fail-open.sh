@@ -61,23 +61,38 @@ done
 [ -f "$CONF" ] || { echo "set-fail-open: $CONF never appeared; left at the shipped 50ms" >&2; exit 0; }
 
 apply() {
-  python3 - "$CONF" "$1" <<'PY'
+  python3 - "$CONF" "$1" "${RPM_WAF_FAIL_MODE:-closed}" <<'PY'
 import json, sys
-path, ms = sys.argv[1], int(sys.argv[2])
+path, ms, mode = sys.argv[1], int(sys.argv[2]), sys.argv[3].strip().lower()
 try:
     with open(path) as f:
         conf = json.load(f)
 except Exception as e:
     print("set-fail-open: cannot read %s: %s" % (path, e), file=sys.stderr)
     raise SystemExit(1)
+# Fail CLOSED by default.
+#
+# open-appsec passes a request when no verdict arrives in time. That
+# is its default and Nginx Proxy Manager's, and it is a reasonable one
+# for a proxy whose job is to stay up. It is the wrong one for a
+# product whose job is to refuse things: a WAF that lets an attack
+# through because it was busy has not failed safe, it has failed
+# quietly, and the request it let through is the one that mattered.
+#
+# RPM_WAF_FAIL_MODE=open restores the upstream behaviour for anyone
+# who would rather serve a request than be certain about it.
 hm = conf.setdefault("HTTP manager", {})
-if hm.get("Fail Open timeout msec", [{}])[0].get("value") == ms:
+closed = mode not in ("open", "fail-open", "0", "false", "no")
+if (hm.get("Fail Open timeout msec", [{}])[0].get("value") == ms
+        and hm.get("Fail Open Mode state", [{}])[0].get("value") == (not closed)):
     raise SystemExit(2)          # already ours; nothing to restart
+hm["Fail Open Mode state"] = [{"value": not closed}]
 hm["Fail Open timeout msec"] = [{"value": ms}]
 hm["Fail Open wait timeout msec"] = [{"value": ms * 2}]
 with open(path, "w") as f:
     json.dump(conf, f, indent=4)
-print("set-fail-open: inspection may now take up to %dms before a request is let through" % ms)
+print("set-fail-open: a verdict has %dms; without one the request is %s"
+      % (ms, "refused" if closed else "let through"), file=sys.stderr)
 PY
 
   case $? in

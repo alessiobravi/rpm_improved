@@ -20,6 +20,23 @@ remove, but it is worth knowing when it happens.
 | Five failed inspections in 20 seconds | global fail-open for a minute, then five and ten on repeats — "transparency mode" |
 | Agent CPU above 85% | fail-open until it falls back under 60%, sampled every five seconds |
 
+This installation **fails closed**: an inspection that does not finish
+refuses the request. open-appsec's own default is to serve it, and
+Nginx Proxy Manager's integration keeps that default — a reasonable
+choice for a proxy whose job is to stay up, and the wrong one for a
+product whose job is to refuse things. A WAF that serves an attack
+because it was busy has not failed safe; it has failed quietly, and the
+request it let through is the one that mattered.
+
+`RPM_WAF_FAIL_MODE=open` restores the upstream behaviour. Prefer it if
+an occasional refused request costs you more than an occasional
+unexamined one.
+
+The two cases above are not covered by either setting: under sustained
+load the engine enters fail-open by itself, and the only remedy is less
+load or more agent.
+
+
 Nginx Proxy Manager's own open-appsec integration runs the same
 attachment and the same agent and configures none of this, so it
 inspects on the 50ms default. The window is a trade: longer waits cost
