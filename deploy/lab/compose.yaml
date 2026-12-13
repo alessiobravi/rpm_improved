@@ -22,7 +22,7 @@ services:
       - ./appsec-config:/etc/cp/conf
       - ./appsec-data:/etc/cp/data
       - ./appsec-logs:/var/log/nano_agent
-      - ./appsec-localconfig:/ext/appsec
+      - ./appsec-config:/etc/cp/conf
     # The image's own CMD starts the fail-open watcher beside the
     # agent. Overriding it with the bare binary silently dropped that,
     # which left the inspection window at the attachment's shipped 50ms
@@ -42,7 +42,7 @@ services:
       - RPM_AGENT_LISTEN=0.0.0.0:9443
       # The reload agent delivers the bundle's rendered WAF policy here; the
       # open-appsec agent watches the same directory.
-      - RPM_APPSEC_POLICY_DIR=/ext/appsec
+      - RPM_APPSEC_POLICY_DIR=/etc/cp/conf
     ports:
       # Bound to loopback on the host: reachable over an SSH tunnel, not from
       # the internet. Docker publishes through DOCKER-USER/FORWARD and bypasses
@@ -61,7 +61,7 @@ services:
       # fails with "directive is not allowed here".
       - rpm-lab-bundles:/var/lib/rpm
       - ./nginx-conf:/etc/nginx/http.d:ro
-      - ./appsec-localconfig:/ext/appsec
+      - ./appsec-config:/etc/cp/conf
 
   rpm-db:
     image: rpm-db:dev

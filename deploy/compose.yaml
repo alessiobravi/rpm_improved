@@ -20,6 +20,13 @@ services:
     # The entrypoint reads RPM_AGENT_* and RPM_COUNTERS_URL from here.
     env_file:
       - .env
+    environment:
+      # Where the reload agent writes the WAF policy, which has to be
+      # the directory the open-appsec agent loads from. Set here rather
+      # than left to .env: the shipped .env does not carry it, so the
+      # agent was handed an empty path and skipped the sync entirely --
+      # a policy rendered on every apply and delivered nowhere.
+      - RPM_APPSEC_POLICY_DIR=${RPM_APPSEC_POLICY_DIR:-/etc/cp/conf}
     ports:
       # Ports are variables so a host that already serves something on
       # 80 or 443 can still run this. The container side never moves:
@@ -52,7 +59,14 @@ services:
       # nothing, and no site was ever protected by it however the panel
       # was set. The lab shares a host directory between the two, which
       # is why it worked there and only there.
-      - policy:/ext/appsec
+      # The directory the open-appsec agent actually loads from.
+      #
+      # `cpnano -s` reports "Policy files: /etc/cp/conf/local_policy.yaml"
+      # -- the agent creates that file on first run and reads it. We were
+      # writing to /ext/appsec, which it never reads, so the policy sat
+      # beside a running agent that had no idea it existed and every
+      # attack returned 200 whatever the panel showed.
+      - appsec-conf:/etc/cp/conf
     networks: [edge, control]
 
   appsec-agent:
@@ -120,6 +134,12 @@ services:
       # nothing to apply, and nothing saying why.
       - RPM_CROWDSEC_ENABLED=${RPM_CROWDSEC_ENABLED:-true}
       - APPSEC_ENABLED=${APPSEC_ENABLED:-true}
+      # Where the proxies send attack events, over syslog. rpm-core
+      # already listens on RPM_EVENTS_LISTEN; without a target to put in
+      # the rendered log trigger, nothing is ever sent -- so the Attacks
+      # screen stayed empty on an installation that was refusing
+      # requests, and the record of what was blocked did not exist.
+      - RPM_EVENTS_TARGET=${RPM_EVENTS_TARGET:-rpm-core:1514}
       # Turning the engines on is not enough on its own: the control
       # plane has to know where CrowdSec is and hold a key it will
       # accept. Enabling them without this answered every CrowdSec

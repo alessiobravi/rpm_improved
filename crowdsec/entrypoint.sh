@@ -27,6 +27,34 @@ if ! grep -qs "^[[:space:]]*login:" "$CONFIG/local_api_credentials.yaml"; then
     cscli machines add --auto --force
 fi
 
+# ---------------------------------------------------------------- CAPI
+# The Central API: the community blocklist, and the thing console
+# enrolment is refused without.
+#
+# The package ships an empty online_api_credentials.yaml, so CrowdSec
+# runs quite happily with no CAPI at all -- and then `cscli console
+# enroll` answers "the Central API (CAPI) must be configured with
+# 'cscli capi register'", and the free list every installation expects
+# is simply absent. Registering is what the upstream container does on
+# first start, and what a reverse proxy manager offering IP reputation
+# has to do to offer any.
+#
+# Set RPM_CROWDSEC_CAPI=false to keep this installation off it: that
+# also stops signals being shared, which is the trade the community
+# list is built on.
+case "${RPM_CROWDSEC_CAPI:-true}" in
+  0|false|FALSE|False|no|off)
+      echo "rpm-crowdsec: CAPI registration disabled; no community blocklist" ;;
+  *)
+      if cscli capi status >/dev/null 2>&1; then
+          echo "rpm-crowdsec: already registered with the Central API"
+      else
+          echo "rpm-crowdsec: registering with the Central API (community blocklist)"
+          cscli capi register >/dev/null 2>&1 \
+              || echo "rpm-crowdsec: CAPI registration failed; the community list will be empty" >&2
+      fi ;;
+esac
+
 # ---------------------------------------------------------------- bouncers
 # A bouncer key supplied by the environment is registered once and reused, so
 # the proxies' configuration does not change every time this container is

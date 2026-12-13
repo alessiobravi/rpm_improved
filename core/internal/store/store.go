@@ -955,6 +955,7 @@ var seedFiles = []string{
 	"migrations/0041_profiles.sql",
 	"migrations/0052_profile_names.sql",
 	"migrations/0062_watch_only_wording.sql",
+	"migrations/0076_default_profile_prevents.sql",
 }
 
 // splitSQL breaks a migration into statements, ignoring semicolons

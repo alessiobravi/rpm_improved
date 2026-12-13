@@ -92,7 +92,10 @@ export function CSConsole() {
       {/* The path that needs nothing copied anywhere. cscli asks the
           console for a one-time link; opening it and accepting is the
           whole enrollment. */}
-      {!d.enrolled && (
+      {/* Not once a key is stored: offering to enroll again, beside a field
+          that already says "stored", asks the reader to work out which of
+          the two the installation is actually using. */}
+      {!d.enrolled && !d.has_key && (
         <div style={{ marginBottom: 14 }}>
           <p style={{ marginTop: 0 }}>
             <b>Easiest:</b> enroll without a key. This asks CrowdSec for a
@@ -194,26 +197,7 @@ export function CSConsole() {
         </Field>
       </div>
 
-      <div className="row" style={{ justifyContent: "space-between",
-        alignItems: "baseline", marginBottom: 8 }}>
-        <div className="updh" style={{ margin: 0 }}>Hub collections</div>
-        <button className="btn sm" disabled={busy || refreshing} onClick={async () => {
-          setRefreshing(true);
-          try {
-            // The container re-publishes the hub on its next pass; a
-            // save is the cheapest way to make it take one now.
-            await put("/crowdsec/console", {
-              enroll_key: "", enroll_name: name, collections: cols,
-            });
-            for (let i = 0; i < 8; i++) {
-              await new Promise((r) => setTimeout(r, 2500));
-              const s2 = await get<State>("/crowdsec/console");
-              if (s2.available?.length) { setD(s2); break; }
-            }
-          } catch (e: any) { notify("err", e.message); }
-          finally { setRefreshing(false); }
-        }}>{refreshing ? "Refreshing…" : "Refresh from the hub"}</button>
-      </div>
+      <div className="updh" style={{ margin: "0 0 8px" }}>Hub collections</div>
       <p className="hint" style={{ marginTop: 0 }}>
         Parsers and scenarios from the CrowdSec hub — what the engine knows how
         to recognise. These are <b>free and need no account</b>, which is why
@@ -263,6 +247,23 @@ export function CSConsole() {
       </>)}
 
       <div className="row" style={{ gap: 10, marginTop: 12, alignItems: "center" }}>
+        <button className="btn" disabled={busy || refreshing} title="Asks the container to fetch the hub index again, then re-reads it. Use it when a collection you expect is missing from the list above."
+          onClick={async () => {
+          setRefreshing(true);
+          try {
+            // The container re-publishes the hub on its next pass; a
+            // save is the cheapest way to make it take one now.
+            await put("/crowdsec/console", {
+              enroll_key: "", enroll_name: name, collections: cols,
+            });
+            for (let i = 0; i < 8; i++) {
+              await new Promise((r) => setTimeout(r, 2500));
+              const s2 = await get<State>("/crowdsec/console");
+              if (s2.available?.length) { setD(s2); break; }
+            }
+          } catch (e: any) { notify("err", e.message); }
+          finally { setRefreshing(false); }
+        }}>{refreshing ? "Refreshing…" : "Refresh the collection list"}</button>
 
         <button className="btn"
           disabled={busy || !(d.has_key || d.quick_url)}
