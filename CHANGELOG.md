@@ -7,7 +7,43 @@ while it is below 1.0: the interface may still change between minor
 versions, and anything that does will be said here plainly rather than
 left for you to find.
 
-## v0.5.7 — 2026-12-13
+## v0.5.8 — 2026-12-13
+
+The first public release. v0.5.7 is withdrawn: almost nothing in
+`.env` reached the software, no installation could be upgraded, and
+certificates could not be issued.
+
+### Why v0.5.7 is withdrawn
+
+Found by installing it from GitHub on a clean host and then using it.
+
+- **`.env` did nothing.** The compose file read it only for `${...}`
+  substitution, so 73 of the 91 documented variables never became
+  environment variables in any container. Certificates, branding, the
+  block page, trusted proxy headers and the unblock form were all
+  documented instructions with no effect. Every service takes the file
+  now.
+- **An installation could not be upgraded.** Running the installer
+  again where it already lives died on port 80 — held by the
+  installation being upgraded. The check is for fresh installs now.
+- **`RPM_AGENT_ENABLED=true` turned the agent off.** The entrypoint
+  tested `= "1"`, so the documented value stopped the agent starting
+  at all, with no warning, and every apply afterwards failed with
+  "node local unreachable".
+- **The agent died on credentials it did not need.** `RPM_AGENT_CA`,
+  `_CERT` and `_KEY` were tested for being set rather than readable,
+  and their documented defaults name files no local proxy has.
+- **ACME aimed at the wrong port.** This compose file put `rpm-core`
+  on 8080; the image's `EXPOSE`, the lab and the ACME and counters
+  defaults all say 8081.
+- **The agent reported `dev`**, whatever release it came from, in the
+  column that exists to say what each frontend is running.
+
+Verified end to end on a clean host: install from GitHub, first
+administrator, publish the panel, upgrade in place, request a
+certificate from Let's Encrypt, and serve HTTPS with a chain that
+verifies.
+
 
 The first public release. v0.5.6 is withdrawn: it could not be
 installed, set up, or used.
