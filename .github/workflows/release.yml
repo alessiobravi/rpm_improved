@@ -19,10 +19,15 @@ name: Publish a release
 # goes in the title -- and v0.5.1, the first release published from a
 # public repository, says so, because it is the one run somebody will
 # come looking for later.
-run-name: >-
-  ${{ github.ref_name == 'v0.6.1'
-      && 'INITIAL PUBLIC RELEASE — v0.6.1'
-      || format('Release {0}', github.ref_name) }}
+# The tag, and nothing else claimed.
+#
+# This used to announce a fixed phrase for whichever version was
+# current, which meant editing it every release and asserting something
+# that was true once. A run name labels a run; the release notes are
+# where a release says what it is, and anything else worth saying about
+# one is agreed before the tag is pushed rather than written into this
+# file months earlier.
+run-name: Release ${{ github.ref_name }}
 
 on:
   push:

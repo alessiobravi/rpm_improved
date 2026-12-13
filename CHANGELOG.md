@@ -7,6 +7,21 @@ while it is below 1.0: the interface may still change between minor
 versions, and anything that does will be said here plainly rather than
 left for you to find.
 
+## v0.6.2 — 2026-12-13
+
+- **The Attacks screen shows attacks.** A host in a detect profile
+  records everything the engine finds faintly odd; on one installation
+  that was 3873 Medium detections, nearly all of them the panel's own
+  API calls, burying 28 High and 4 Critical. The profile's confidence
+  setting governs what is *blocked*, not what is logged, so the screen
+  now chooses: high and critical by default, with critical-only,
+  medium-and-above and everything-recorded one selection away. Nothing
+  is discarded.
+- **The release run no longer announces anything.** It was labelled
+  "INITIAL PUBLIC RELEASE" for whichever version was current, which
+  meant editing it every release and asserting something that was true
+  once. It is the tag now.
+
 ## v0.6.1 — 2026-12-13
 
 ### Fixed since v0.6.0
