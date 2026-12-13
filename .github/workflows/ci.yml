@@ -152,6 +152,119 @@ jobs:
   # so a security rebuild can supersede a pin and nothing says a word
   # -- the build keeps working, because the old build stays in the
   # index. This is the check that notices.
+  # The first five minutes, which nothing here used to test.
+  #
+  # Every check above passed while a fresh installation could not be
+  # installed, set up or used: the installer refused to run on Alpine,
+  # the compose file was invalid, the panel was unreachable, the first
+  # administrator could not be created, and the first apply had nowhere
+  # to deliver. Eight faults, each enough on its own, all invisible to
+  # unit tests and image builds -- because the lab runs a different
+  # compose file and nobody had ever run the installer.
+  #
+  # So this runs the real thing: the repository's own compose file,
+  # against images built from this commit, through the path a new
+  # operator takes.
+  firstrun:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # Cheap and immediate: a compose file that does not parse is the
+      # fault that stopped everything, and it costs a second to catch.
+      - name: the compose file is valid
+        run: |
+          set -eu
+          cd deploy
+          printf 'RPM_VERSION=latest\nDATA_ENCRYPTION_KEY=x\nDB_PASSWORD=y\n' > .env
+          docker compose -f compose.yaml config >/dev/null
+          echo "deploy/compose.yaml parses"
+
+      - name: the installer is valid shell
+        run: |
+          set -eu
+          sh -n install.sh
+          command -v shellcheck >/dev/null 2>&1 && shellcheck -S warning install.sh || true
+          echo "install.sh parses"
+
+      # The panel must be published, or an operator has no way in. This
+      # is the fault that answered 404 on port 80 and documented nothing.
+      - name: the panel is published
+        run: |
+          set -eu
+          grep -q 'RPM_PANEL_BIND' deploy/compose.yaml
+          grep -q 'RPM_NODE_AGENT_URL' deploy/compose.yaml
+          echo "the panel and the agent address are configured"
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      # Only the two that decide whether a first run works. The other
+      # three are pulled: they change rarely and rpm-agent compiles
+      # open-appsec from source, which would double this job's time.
+      - name: build the images a first run depends on
+        run: |
+          set -eu
+          docker build -q --build-arg RPM_VERSION=ci -f core/Dockerfile -t ghcr.io/alessiobravi/rpm-core:latest .
+          docker build -q --build-arg RPM_VERSION=ci -f proxy/Dockerfile -t ghcr.io/alessiobravi/rpm-proxy:latest proxy
+
+      - name: install, sign up, publish the panel, serve it
+        run: |
+          set -eu
+          cd deploy
+          printf 'RPM_VERSION=latest\n' > .env
+          printf 'DATA_ENCRYPTION_KEY=%s\n' "$(openssl rand -base64 32)" >> .env
+          printf 'DB_PASSWORD=%s\n' "$(openssl rand -hex 24)" >> .env
+          printf 'RPM_PANEL_BIND=127.0.0.1\nRPM_PANEL_PORT=81\n' >> .env
+          docker compose up -d
+          echo "::group::waiting for the panel"
+          for i in $(seq 1 90); do
+            curl -fsS http://127.0.0.1:81/api/v1/health >/dev/null 2>&1 && break
+            [ "$i" = "90" ] && { docker compose logs rpm-core | tail -40; exit 1; }
+            sleep 2
+          done
+          echo "::endgroup::"
+          echo "the panel answers"
+
+          # A tenant and a node have to exist, or these two fail.
+          PW='a-long-enough-first-password-2026'
+          curl -fsS -X POST http://127.0.0.1:81/api/v1/auth/bootstrap \
+            -H 'Content-Type: application/json' \
+            --data "{\"name\":\"owner\",\"email\":\"owner@example.net\",\"password\":\"$PW\"}" >/dev/null
+          echo "the first administrator was created"
+
+          curl -fsS -c /tmp/j -o /dev/null -X POST http://127.0.0.1:81/api/v1/auth/login \
+            -H 'Content-Type: application/json' -H 'X-RPM-CSRF: 1' \
+            --data "{\"email\":\"owner@example.net\",\"password\":\"$PW\"}"
+
+          curl -fsS -b /tmp/j -H 'X-RPM-CSRF: 1' -H 'Content-Type: application/json' \
+            -X POST http://127.0.0.1:81/api/v1/hosts \
+            --data '{"domains":["rpm.example.test"],"scheme":"http","listen_port":80,
+                     "backends":[{"host":"rpm-core","port":8080}],"enabled":true}' >/dev/null
+          echo "a proxy host was defined"
+
+          curl -fsS -b /tmp/j -H 'X-RPM-CSRF: 1' -H 'Content-Type: application/json' \
+            -X POST http://127.0.0.1:81/api/v1/apply --data '{"message":"ci"}' -o /tmp/apply.json
+          cat /tmp/apply.json
+          python3 -c "import json;d=json.load(open('/tmp/apply.json'));assert d.get('ok'),d;print('apply:',d.get('state'))"
+
+          # The first bundle has to be adopted without anybody restarting
+          # anything. nginx starts on the image default when no bundle
+          # exists, and a reload cannot change which file it reads.
+          echo "::group::waiting for the site"
+          for i in $(seq 1 45); do
+            code=$(curl -s -o /tmp/site.html -w '%{http_code}' -H 'Host: rpm.example.test' http://127.0.0.1:80/ || true)
+            [ "$code" = "200" ] && break
+            [ "$i" = "45" ] && { echo "last status: $code"; docker compose logs rpm-proxy | tail -40; exit 1; }
+            sleep 2
+          done
+          echo "::endgroup::"
+          grep -q "RPM Improved" /tmp/site.html
+          echo "the panel is served through its own proxy"
+
+      - name: what it logged, if it failed
+        if: failure()
+        run: cd deploy && docker compose logs --tail 60
+
   pins:
     runs-on: ubuntu-latest
     steps:
