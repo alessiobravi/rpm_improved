@@ -399,6 +399,10 @@ func cmdServe() error {
 	if perr := s.EnsureProfiles(ctx, tid); perr != nil {
 		slog.Warn("could not seed the standard WAF profiles; create one in the panel", "err", perr)
 	}
+	// And exempt the panel's own API, if the panel is published here.
+	if xerr := s.EnsurePanelException(ctx, tid); xerr != nil {
+		slog.Warn("could not add the exception for the panel's own API", "err", xerr)
+	}
 	svc := configured(s, cfg)
 	svc.Log = log
 

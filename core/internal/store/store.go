@@ -1048,3 +1048,46 @@ func (s *Store) EnsureProfiles(ctx context.Context, tenantID int64) error {
 	}
 	return nil
 }
+
+// EnsurePanelException exempts the panel's own API from inspection.
+//
+// Publishing the panel through its own proxy is the documented way to
+// reach it, and the moment a WAF profile is put on that host the engine
+// starts inspecting the panel's own traffic: long opaque tokens, JSON
+// bodies, paths full of slashes and dots. In detect mode that fills the
+// Attacks screen with /api/v1/presence; in a sensitive prevent profile
+// it refuses the panel outright, which is how an administrator locks
+// themselves out of the thing they would use to fix it.
+//
+// It is a real exemption and it is visible as one: named, listed on the
+// Exceptions screen, and removable by anyone who would rather inspect
+// their own control plane. Scoped to the host that forwards to
+// rpm-core, and to /api/v1/ on it, so it exempts nothing else.
+//
+// Created once. An operator who deletes it does not find it back.
+func (s *Store) EnsurePanelException(ctx context.Context, tenantID int64) error {
+	_, err := s.Pool.Exec(ctx, `
+		INSERT INTO waf_exception
+		  (tenant_id, proxy_host_id, name, action, url, comment, created_by)
+		SELECT $1, h.id,
+		       'The panel''s own API',
+		       'accept',
+		       '/api/v1/',
+		       'Added when this host was found to serve the control plane. ' ||
+		       'Without it the panel''s own requests are inspected as though ' ||
+		       'they came from a visitor: noise on the Attacks screen at ' ||
+		       'best, and a locked-out administrator at worst. Safe to ' ||
+		       'delete if you would rather inspect them.',
+		       'rpm-core'
+		FROM proxy_host h
+		JOIN upstream u ON u.id = h.upstream_id
+		JOIN upstream_server v ON v.upstream_id = u.id
+		WHERE h.tenant_id = $1
+		  AND v.host = 'rpm-core'
+		  AND NOT EXISTS (
+		        SELECT 1 FROM waf_exception e
+		         WHERE e.tenant_id = $1 AND e.proxy_host_id = h.id
+		           AND e.url = '/api/v1/')
+		GROUP BY h.id`, tenantID)
+	return err
+}
