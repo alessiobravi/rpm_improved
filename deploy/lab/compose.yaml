@@ -122,6 +122,7 @@ services:
       # looks, and whatever it protects.
       - RPM_CROWDSEC_BOUNCER_KEY=${RPM_CROWDSEC_BOUNCER_KEY:?set RPM_CROWDSEC_BOUNCER_KEY in deploy/lab/.env}
       - RPM_CROWDSEC_MACHINE=rpm-core
+      # From the environment, for the same reason as the bouncer key.
       - RPM_CROWDSEC_PASSWORD=${RPM_CROWDSEC_PASSWORD:?set RPM_CROWDSEC_PASSWORD in deploy/lab/.env}
       - RPM_DB_DSN=postgres://rpm:${DB_PASSWORD:-labpw}@rpm-db:5432/rpm?sslmode=disable
       - RPM_LISTEN=:8081

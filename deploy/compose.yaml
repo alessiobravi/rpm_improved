@@ -117,6 +117,13 @@ services:
       - RPM_CROWDSEC_BOUNCER_KEY=${RPM_CROWDSEC_BOUNCER_KEY:-}
       - APPSEC_ENDPOINT=${APPSEC_ENDPOINT:-crowdsec:7422}
       - APPSEC_BOUNCER_KEY=${APPSEC_BOUNCER_KEY:-}
+      # A bouncer key is read-only: it queries decisions. Adding or
+      # removing one -- which is what the panel's CrowdSec screens are
+      # for -- needs a machine account on the LAPI. Without it the panel
+      # says it is read-only and names these two variables, which this
+      # compose file then did not set.
+      - RPM_CROWDSEC_MACHINE=${RPM_CROWDSEC_MACHINE:-rpm-core}
+      - RPM_CROWDSEC_PASSWORD=${RPM_CROWDSEC_PASSWORD:-}
       # Required. `openssl rand -base64 32`. See .env.example.
       - DATA_ENCRYPTION_KEY=${DATA_ENCRYPTION_KEY:?set DATA_ENCRYPTION_KEY — openssl rand -base64 32}
       - RPM_DB_DSN=postgres://rpm:${DB_PASSWORD:?set DB_PASSWORD}@rpm-db:5432/rpm?sslmode=disable
@@ -224,6 +231,9 @@ services:
       # and a bouncer key only matters for the control plane polling
       # decisions. Requiring one stopped compose from parsing at all.
       - BOUNCER_KEYS=${BOUNCER_KEYS:-}
+      # The machine the control plane logs in as, registered the same
+      # way and for the same reason.
+      - MACHINES=${MACHINES:-}
     volumes:
       - nginx-logs:/var/log/nginx:ro
       - csctl:/ext/crowdsec          # desired.json, written by rpm-core

@@ -200,6 +200,12 @@ else
   set_var RPM_CROWDSEC_BOUNCER_KEY "$CS_KEY"
   set_var APPSEC_BOUNCER_KEY       "$AS_KEY"
   set_var BOUNCER_KEYS "rpm-proxy:$CS_KEY rpm-appsec:$AS_KEY"
+  # And the machine account the panel logs in as, without which its
+  # CrowdSec screens can read decisions but not add or remove them.
+  CS_MACHINE_PW="$(openssl rand -hex 24)"
+  set_var RPM_CROWDSEC_MACHINE  "rpm-core"
+  set_var RPM_CROWDSEC_PASSWORD "$CS_MACHINE_PW"
+  set_var MACHINES "rpm-core:$CS_MACHINE_PW"
   set_var RPM_BACKUP_PASSPHRASE "$(openssl rand -hex 24)"
   [ "$VERSION" != "latest" ] && set_var RPM_VERSION "${VERSION#v}"
   [ -n "$HTTP_PORT" ]  && set_var PROXY_HTTP_PORT  "$HTTP_PORT"
