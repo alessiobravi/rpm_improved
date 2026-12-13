@@ -109,7 +109,7 @@ const INTRO: Record<string, string> = {
   lists: "Address lists this panel maintains itself, separate from CrowdSec's own. Each says where it came from and when it was last pulled.",
   geoip: "The database that turns an address into a country. Country rules refuse to apply without one, and the attack map cannot place anything.",
   live: "Attacks as they arrive, and where in the world they come from. The feed is pushed as each one is recorded, not polled, so it scrolls the way a log does.",
-  settings: "Fleet-wide settings: the global allowlist, trusted proxies, single sign-on and branding.",
+  settings: "Fleet-wide settings: the allowlist, trusted proxies, mail, GeoIP and where the proxies are.",
   users: "People and their roles. Only an owner can change these.",
   unblock: "Requests from people who believe they were banned in error. Granting one lifts the ban.",
   notifications: "Where alerts go: webhooks with HMAC signing, or email over SMTP.",

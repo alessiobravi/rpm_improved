@@ -126,12 +126,22 @@ port_busy() {
   fi
 }
 H="${HTTP_PORT:-80}"; S="${HTTPS_PORT:-443}"
-for p in "$H" "$S"; do
-  if port_busy "$p"; then
-    die "port $p is already in use. Pick others: ./install.sh --http-port 8080 --https-port 8443"
-  fi
-done
-ok "ports $H and $S are free"
+# Only on a fresh install. An upgrade is expected to find these ports
+# busy -- they are held by the installation being upgraded, by its own
+# proxy, which is the whole point. Checking anyway meant every attempt
+# to upgrade in place died at "port 80 is already in use", naming the
+# installation as the thing blocking itself, and there was no route
+# round it: the check ran before the directory was even read.
+if [ "$MODE" = "upgrade" ] || { [ -f "$DIR/compose.yaml" ] && [ -f "$DIR/.env" ]; }; then
+  say "ports $H and $S are already serving this installation"
+else
+  for p in "$H" "$S"; do
+    if port_busy "$p"; then
+      die "port $p is already in use. Pick others: ./install.sh --http-port 8080 --https-port 8443"
+    fi
+  done
+  ok "ports $H and $S are free"
+fi
 
 # ---------------------------------------------------------------- fetch
 #

@@ -108,7 +108,7 @@ export function SettingsScreen({ onChanged }: { onChanged: () => void }) {
 
   return (<>
     <p className="hint" style={{ margin: "0 0 14px" }}>
-      Nine topics, each closed. Open the one you came for.
+      Eight topics, each closed. Open the one you came for.
     </p>
 
     <Section t="Global allowlist" n="addresses that bypass country rules">
