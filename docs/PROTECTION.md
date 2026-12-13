@@ -52,6 +52,34 @@ request it let through is the one that mattered.
 an occasional refused request costs you more than an occasional
 unexamined one.
 
+<details>
+<summary>Why this is set the way it is</summary>
+
+open-appsec reads the flag from two places, the profile setting first
+and the configuration key second, and because the setting is passed in
+as the key's default, **the configuration key wins**:
+
+```cpp
+getAttachmentConf<bool>(true,                              // default
+                        "agent.failOpenState.nginxModule", // profile setting
+                        "HTTP manager", "Fail Open Mode state")
+```
+
+The documented route — the *Behavior Upon Failure* page — writes the
+profile setting, and reaching it means tying the install to their
+central management. The local policy file cannot carry the setting
+either: the local generator emits one hardcoded `agent.test.policy`
+entry and nothing else. For a self-managed install the configuration
+key is the only route, and the stronger of the two.
+
+One upstream quirk comes with it: `setFailOpenWaitMode()` reads this
+same key for `is_fail_open_mode_hold_enabled` while reading a different
+profile setting, and no `Fail Open Wait Mode state` key exists. One key
+flips both, which is why the attachment reports both as disabled.
+
+</details>
+
+
 The two cases above are not covered by either setting: under sustained
 load the engine enters fail-open by itself, and the only remedy is less
 load or more agent.

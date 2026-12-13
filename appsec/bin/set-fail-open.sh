@@ -79,6 +79,29 @@ except Exception as e:
 # through because it was busy has not failed safe, it has failed
 # quietly, and the request it let through is the one that mattered.
 #
+# Why this key and not a documented setting: upstream reads the flag
+# from two places, in this order (nginx_attachment_config.cc):
+#
+#   getAttachmentConf<bool>(true,                              <- default
+#                           "agent.failOpenState.nginxModule", <- profile setting
+#                           "HTTP manager", "Fail Open Mode state")  <- this
+#
+# getAttachmentConf resolves the profile setting FIRST and passes it as
+# the default for the config lookup, so the config key wins over it. The
+# documented route -- the Behavior Upon Failure page in the central
+# WebUI -- writes the profile setting, which is the weaker of the two
+# and needs an install tied to their management. The local policy file
+# cannot carry it at all: the local generator hardcodes a single
+# "agent.test.policy" setting and nothing else. So for a self-managed
+# install this key is not a workaround, it is the only route, and the
+# one that takes precedence.
+#
+# One upstream wrinkle: setFailOpenWaitMode() reads this same key for
+# is_fail_open_mode_hold_enabled while reading a different profile
+# setting, and no "Fail Open Wait Mode state" key exists anywhere. One
+# key therefore flips both, which is why the attachment reports
+# is_fail_open_mode_hold_enabled 0 alongside the one we asked for.
+#
 # RPM_WAF_FAIL_MODE=open restores the upstream behaviour for anyone
 # who would rather serve a request than be certain about it.
 hm = conf.setdefault("HTTP manager", {})
