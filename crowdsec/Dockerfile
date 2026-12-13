@@ -49,6 +49,23 @@ COPY entrypoint.sh /usr/local/bin/rpm-crowdsec
 COPY csctl-watch.sh /usr/local/bin/rpm-csctl-watch
 RUN chmod +x /usr/local/bin/rpm-crowdsec /usr/local/bin/rpm-csctl-watch
 
+# The hub index, fetched at build time.
+#
+# crowdsec exits FATAL with "invalid hub index: unable to read index
+# file" when there is none, and the image shipped an empty hub
+# directory. The entrypoint tolerates a failed `cscli hub update` --
+# "using whatever index is on disk" -- which is sound advice only when
+# something is on disk. On a host that cannot reach the hub at first
+# boot, nothing was, and the container crash-looped: an installation
+# behind restricted egress, or merely unlucky with a transient outage,
+# got no CrowdSec at all and a restart loop to read.
+#
+# Baked in, the first start always has an index to parse, and the
+# runtime update refreshes it rather than being the only source of it.
+RUN cscli hub update >/dev/null 2>&1 \
+    && echo "rpm-crowdsec: hub index baked in at build time" \
+    || echo "rpm-crowdsec: WARNING hub index unavailable at build time" >&2
+
 LABEL org.opencontainers.image.title="rpm-crowdsec" \
       org.opencontainers.image.description="CrowdSec from Alpine packages" \
       org.opencontainers.image.source="https://github.com/alessiobravi/rpm_improved" \

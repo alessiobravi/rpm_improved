@@ -103,7 +103,23 @@ fi
 # volume has no index, every install then fails, and crowdsec exits
 # with "invalid hub index". Cheap when the index is already current.
 cscli hub update >/dev/null 2>&1 || \
-    echo "rpm-crowdsec: could not reach the hub; using whatever index is on disk" >&2
+    echo "rpm-crowdsec: could not reach the hub; using whatever index is on disk"
+
+# ...and if nothing is on disk, put something there.
+#
+# crowdsec exits FATAL on "invalid hub index: unable to read index
+# file" and the restart policy brings it straight back, so a host that
+# cannot reach the hub at first start -- restricted egress, an outage,
+# or the CDN answering 403, which it does under load -- got a
+# crash-looping container and no reputation engine at all. An empty
+# index is a valid one: it parses, crowdsec starts, scenarios already
+# installed keep working, and the next successful update fills it in.
+HUB_INDEX="$CONFIG/hub/.index.json"
+if [ ! -s "$HUB_INDEX" ]; then
+    echo "rpm-crowdsec: no hub index; starting with an empty one so this stays up" >&2
+    mkdir -p "$(dirname "$HUB_INDEX")"
+    printf '{}' > "$HUB_INDEX"
+fi >&2
 
 # -------------------------------------------------------------------- appsec
 # The inband inspection engine, off unless asked for.
