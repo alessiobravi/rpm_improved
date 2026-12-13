@@ -22,7 +22,17 @@ else
   echo "rpm-proxy: no bundle activated yet, serving the image default" >&2
 fi
 
-if [ "${RPM_AGENT_ENABLED:-1}" = "1" ]; then
+# "true" as well as "1". .env.example documents this as true, so an
+# installation that passes its .env through set it to exactly the value
+# this test rejected -- and the agent then did not start at all, with no
+# warning, leaving the proxy reachable on 80 and 443 and unreachable to
+# the control plane. Off is off, and anything else is on, which is the
+# reading that cannot fail quietly.
+case "${RPM_AGENT_ENABLED:-1}" in
+  0|false|FALSE|False|no|off|"") RPM_AGENT_ON=0 ;;
+  *) RPM_AGENT_ON=1 ;;
+esac
+if [ "$RPM_AGENT_ON" = "1" ]; then
   set -- reload-agent \
     -listen "${RPM_AGENT_LISTEN:-0.0.0.0:9443}" \
     -root /var/lib/rpm \
@@ -41,7 +51,14 @@ if [ "${RPM_AGENT_ENABLED:-1}" = "1" ]; then
   # counters quietly unset.
   set -- "$@" -counters-url "${RPM_COUNTERS_URL:-http://127.0.0.1:8081/__rpm/counters}"
 
-  if [ -n "${RPM_AGENT_CA:-}" ] && [ -n "${RPM_AGENT_CERT:-}" ] && [ -n "${RPM_AGENT_KEY:-}" ]; then
+  # Readable, not merely named. These three have defaults in
+  # .env.example, and an installation that passes its .env through to
+  # this container therefore sets them on a proxy that was never
+  # enrolled and has no such files. The agent then started with
+  # credentials it could not load, exited, and every apply afterwards
+  # failed with "node local unreachable" -- a working local proxy made
+  # unreachable by three paths that pointed at nothing.
+  if [ -r "${RPM_AGENT_CA:-}" ] && [ -r "${RPM_AGENT_CERT:-}" ] && [ -r "${RPM_AGENT_KEY:-}" ]; then
     set -- "$@" -ca "${RPM_AGENT_CA}" -cert "${RPM_AGENT_CERT}" -key "${RPM_AGENT_KEY}"
   else
     echo "WARNING: reload-agent starting WITHOUT mTLS (ADR-005 requires it in a deployment)" >&2

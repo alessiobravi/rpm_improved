@@ -89,7 +89,7 @@ anything else — this is also the quickest way to see the thing working:
 
 1. **Proxy Hosts → New**, domain `rpm.example.com` — whatever name points
    at this host.
-2. Forward to **`rpm-core`** on port **`8080`**, scheme `http`. That name
+2. Forward to **`rpm-core`** on port **`8081`**, scheme `http`. That name
    resolves on the internal network; it is the panel you are looking at.
 3. **Save**, then **Apply**.
 4. Give it a certificate: **Certificates → New**, Let's Encrypt, that

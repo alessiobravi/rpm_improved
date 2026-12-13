@@ -239,7 +239,7 @@ jobs:
           curl -fsS -b /tmp/j -H 'X-RPM-CSRF: 1' -H 'Content-Type: application/json' \
             -X POST http://127.0.0.1:81/api/v1/hosts \
             --data '{"domains":["rpm.example.test"],"scheme":"http","listen_port":80,
-                     "backends":[{"host":"rpm-core","port":8080}],"enabled":true}' >/dev/null
+                     "backends":[{"host":"rpm-core","port":8081}],"enabled":true}' >/dev/null
           echo "a proxy host was defined"
 
           curl -fsS -b /tmp/j -H 'X-RPM-CSRF: 1' -H 'Content-Type: application/json' \

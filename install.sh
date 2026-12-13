@@ -252,7 +252,7 @@ say "opening them before you configure a site answers 404."
 printf '\n'
 say "To give the panel a permanent address, publish it like any other"
 say "site once you are signed in: Proxy Hosts -> New, your domain,"
-say "forwarding to  rpm-core  port  8080  over http, then Apply. Give"
+say "forwarding to  rpm-core  port  8081  over http, then Apply. Give"
 say "it a certificate and an access list before you rely on it."
 say "Set RPM_UNBLOCK_FORM=true and RPM_UNBLOCK_URL in .env if you want"
 say "a refused visitor to be able to ask for a review."

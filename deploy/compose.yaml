@@ -104,7 +104,11 @@ services:
       # Required. `openssl rand -base64 32`. See .env.example.
       - DATA_ENCRYPTION_KEY=${DATA_ENCRYPTION_KEY:?set DATA_ENCRYPTION_KEY — openssl rand -base64 32}
       - RPM_DB_DSN=postgres://rpm:${DB_PASSWORD:?set DB_PASSWORD}@rpm-db:5432/rpm?sslmode=disable
-      - RPM_LISTEN=:8080
+      # 8081, like the image's own EXPOSE, the lab, and the defaults in
+      # .env.example for the ACME upstream and the counters URL. This
+      # file alone said 8080, and RPM_ACME_UPSTREAM therefore pointed a
+      # http-01 challenge at a port nothing was listening on.
+      - RPM_LISTEN=:8081
       # The proxy is a different container here, so the default of
       # 127.0.0.1 would point rpm-core at itself. Reloads travel this way.
       - RPM_NODE_AGENT_URL=http://rpm-proxy:9443
@@ -124,12 +128,12 @@ services:
       # then open http://127.0.0.1:8080/
       #
       # Once you can sign in, the usual way to keep reaching it is a proxy
-      # host in the panel itself, pointing at rpm-core:8080, with a
+      # host in the panel itself, pointing at rpm-core:8081, with a
       # certificate and an access list in front of it.
       #
       # Set RPM_PANEL_BIND=0.0.0.0 to publish it on every interface. Do
       # that only behind something that controls who connects.
-      - "${RPM_PANEL_BIND:-127.0.0.1}:${RPM_PANEL_PORT:-81}:8080"
+      - "${RPM_PANEL_BIND:-127.0.0.1}:${RPM_PANEL_PORT:-81}:8081"
     volumes:
       - csctl:/ext/crowdsec
       # Scheduled backups. Its own volume on purpose: an archive
