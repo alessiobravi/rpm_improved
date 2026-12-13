@@ -1,5 +1,13 @@
 # Protection
 
+> **A protection change is not instant.** nginx has the new
+> configuration the moment an apply returns, and the inspection engine
+> reloads its policy on its own schedule — about half a minute later.
+> Switching a host to prevent and testing it straight away shows the
+> attack going through, which reads as a WAF that does not work. Wait a
+> minute, then test. Restarting the proxy does not speed this up; it
+> resets the attachment and makes the wait longer.
+
 What inspects a request, how a site is switched between those
 inspectors, and what each one can and cannot see.
 

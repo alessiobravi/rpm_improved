@@ -580,7 +580,14 @@ function Shell({ onSignedOut }: { onSignedOut: () => void }) {
         notify("info", `Applied on trial. It reverts in ${trialSeconds}s unless you keep it.`);
       } else if (res.ok) {
         const n = res.nodes?.length ?? 0;
-        notify("ok", `Revision ${res.revision} is live on ${n} node${n === 1 ? "" : "s"}.`, "#revisions");
+        // nginx has the configuration the moment this returns. The WAF does
+        // not: the inspection engine reloads its policy on its own schedule,
+        // and a mode change takes roughly half a minute to be enforced. Said
+        // here because the alternative is an operator switching a host to
+        // prevent, testing it immediately, seeing the attack go through, and
+        // concluding the WAF does not work -- which is exactly what happened
+        // to the person who built it.
+        notify("ok", `Revision ${res.revision} is live on ${n} node${n === 1 ? "" : "s"}. Protection changes take about a minute to be enforced.`, "#revisions");
       } else {
         notify("err", `Revision ${res.revision} failed. ${res.message ?? ""} Nothing was activated.`, "#revisions");
       }
