@@ -100,7 +100,7 @@ services:
     # which left the inspection window at the attachment's shipped 50ms
     # while every file here said 500 -- so the command is spelled out
     # in full rather than replaced.
-    command: ["/bin/sh", "-c", "/usr/local/bin/set-fail-open & exec /usr/local/bin/event-shipper /cp-nano-agent"]
+    command: ["/bin/sh", "-c", "/usr/local/bin/set-fail-open & /usr/local/bin/apply-policy-watch & exec /usr/local/bin/event-shipper /cp-nano-agent"]
     # Explicit: "control" is internal, so egress comes from "management".
     # The agent needs egress only for cloud logging / shared learning; drop
     # "management" to run it fully offline.

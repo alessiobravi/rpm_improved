@@ -65,12 +65,14 @@ RUN apk update && apk upgrade --no-cache && apk add --no-cache \
       python3
 
 COPY bin/set-fail-open.sh /usr/local/bin/set-fail-open
+COPY bin/apply-policy-watch /usr/local/bin/apply-policy-watch
 COPY --from=shipper /out/event-shipper /usr/local/bin/event-shipper
 COPY --from=build /dist/installers/ /nano-service-installers/
 COPY --from=build /dist/entry.sh /entry.sh
 COPY --from=build /dist/self_managed_openappsec_manifest.json /tmp/self_managed_openappsec_manifest.json
 
 RUN chmod +x /entry.sh /nano-service-installers/* /usr/local/bin/set-fail-open \
+    /usr/local/bin/apply-policy-watch \
  && ln -s /entry.sh /cp-nano-agent
 
 LABEL org.opencontainers.image.title="rpm-agent" \
@@ -86,4 +88,4 @@ LABEL org.opencontainers.image.title="rpm-agent" \
 #
 # A tee, not a filter: every line still reaches stdout, so `docker logs` is
 # unchanged.
-CMD ["/bin/sh", "-c", "/usr/local/bin/set-fail-open & exec /usr/local/bin/event-shipper /cp-nano-agent"]
+CMD ["/bin/sh", "-c", "/usr/local/bin/set-fail-open & /usr/local/bin/apply-policy-watch & exec /usr/local/bin/event-shipper /cp-nano-agent"]

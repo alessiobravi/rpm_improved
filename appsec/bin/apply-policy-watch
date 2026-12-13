@@ -1,0 +1,36 @@
+#!/bin/sh
+# Apply a new policy the moment it lands, instead of waiting to be noticed.
+#
+# The agent's autoPolicyLoad watches local_policy.yaml and reloads on its
+# own schedule. Measured on a quiet host: a mode change took 47 seconds
+# to be enforced when left alone, and 32 when the reload was asked for
+# directly -- the 30 seconds are the engine rebuilding its policy, which
+# nothing can skip, but the rest was simply waiting to be looked at.
+#
+# Fifteen seconds does not sound like much. It is the difference between
+# an operator who switches a host to prevent, tests it, sees the attack
+# refused, and one who tests it, sees it pass, and concludes the WAF
+# does not work. That person spent a day of this project's life.
+#
+# Quiet on failure: the agent reloads on its own schedule anyway, so the
+# worst this can do is nothing.
+set -u
+
+POLICY="${RPM_APPSEC_POLICY_FILE:-/etc/cp/conf/local_policy.yaml}"
+CTL="${RPM_APPSEC_CTL:-/usr/sbin/open-appsec-ctl}"
+
+[ -x "$CTL" ] || exit 0
+
+last=""
+while :; do
+    if [ -f "$POLICY" ]; then
+        now="$(stat -c %Y "$POLICY" 2>/dev/null || echo 0)"
+        if [ -n "$last" ] && [ "$now" != "$last" ]; then
+            echo "rpm-appsec: policy changed; applying it now" >&2
+            "$CTL" --apply-policy "$POLICY" >/dev/null 2>&1 \
+                || echo "rpm-appsec: could not apply the policy; the agent will pick it up on its own" >&2
+        fi
+        last="$now"
+    fi
+    sleep 2
+done
