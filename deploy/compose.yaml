@@ -17,6 +17,9 @@ services:
     # Required by the open-appsec attachment: shared-memory IPC with the agent.
     ipc: service:appsec-agent
     depends_on: [appsec-agent]
+    # The entrypoint reads RPM_AGENT_* and RPM_COUNTERS_URL from here.
+    env_file:
+      - .env
     ports:
       # Ports are variables so a host that already serves something on
       # 80 or 443 can still run this. The container side never moves:
@@ -45,6 +48,18 @@ services:
     image: ghcr.io/alessiobravi/rpm-agent:${RPM_VERSION:?set RPM_VERSION}
     restart: unless-stopped
     ipc: shareable
+    # Everything .env holds, inside the container.
+    #
+    # .env.example documents every variable the code reads, and compose
+    # read it only for ${...} substitution -- so setting all but a
+    # handful of them did nothing at all. 73 of 91 never reached a
+    # process. Turning on certificates, the unblock form, branding or a
+    # custom block page was a documented instruction with no effect.
+    #
+    # The explicit `environment:` below still wins: those are the values
+    # this file means to decide, not ones an operator chooses.
+    env_file:
+      - .env
     environment:
       - RPM_WAF_FAIL_OPEN_MS=${RPM_WAF_FAIL_OPEN_MS:-500}
       - autoPolicyLoad=true
@@ -72,6 +87,18 @@ services:
     depends_on:
       rpm-db:
         condition: service_healthy
+    # Everything .env holds, inside the container.
+    #
+    # .env.example documents every variable the code reads, and compose
+    # read it only for ${...} substitution -- so setting all but a
+    # handful of them did nothing at all. 73 of 91 never reached a
+    # process. Turning on certificates, the unblock form, branding or a
+    # custom block page was a documented instruction with no effect.
+    #
+    # The explicit `environment:` below still wins: those are the values
+    # this file means to decide, not ones an operator chooses.
+    env_file:
+      - .env
     environment:
       - RPM_CROWDSEC_CTL_DIR=/ext/crowdsec
       # Required. `openssl rand -base64 32`. See .env.example.
@@ -124,6 +151,18 @@ services:
   rpm-db:
     image: ghcr.io/alessiobravi/rpm-db:${RPM_VERSION:?set RPM_VERSION}
     restart: unless-stopped
+    # Everything .env holds, inside the container.
+    #
+    # .env.example documents every variable the code reads, and compose
+    # read it only for ${...} substitution -- so setting all but a
+    # handful of them did nothing at all. 73 of 91 never reached a
+    # process. Turning on certificates, the unblock form, branding or a
+    # custom block page was a documented instruction with no effect.
+    #
+    # The explicit `environment:` below still wins: those are the values
+    # this file means to decide, not ones an operator chooses.
+    env_file:
+      - .env
     environment:
       - POSTGRES_USER=rpm
       - POSTGRES_DB=rpm
@@ -139,6 +178,18 @@ services:
     profiles: [crowdsec]
     image: ghcr.io/alessiobravi/rpm-crowdsec:${RPM_VERSION:?set RPM_VERSION}
     restart: unless-stopped
+    # Everything .env holds, inside the container.
+    #
+    # .env.example documents every variable the code reads, and compose
+    # read it only for ${...} substitution -- so setting all but a
+    # handful of them did nothing at all. 73 of 91 never reached a
+    # process. Turning on certificates, the unblock form, branding or a
+    # custom block page was a documented instruction with no effect.
+    #
+    # The explicit `environment:` below still wins: those are the values
+    # this file means to decide, not ones an operator chooses.
+    env_file:
+      - .env
     environment:
       # The floor. With the panel, collections are chosen in
       # Settings and installed on top of these.
