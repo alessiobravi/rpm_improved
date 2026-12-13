@@ -99,11 +99,13 @@ type pageSpec struct {
 // Inline, not a file: an error page is exactly the moment when fetching a
 // second resource is least likely to work. A logo that 404s on the 404 page
 // is worse than no logo.
-const mark = `<svg class="mk" viewBox="0 0 48 48" width="40" height="40" aria-hidden="true">` +
+const mark = `<svg class="mk" viewBox="0 0 48 48" width="72" height="72" aria-hidden="true">` +
 	`<path d="M24 4.5 44 13.5 24 22.5 4 13.5z" fill="var(--navy)"/>` +
 	`<path d="M24 26.2 44 17.2v6.1L24 32.3 4 23.3v-6.1z" fill="var(--teal)"/>` +
 	`<path d="M24 36 44 27v6.1L24 42.1 4 33.1V27z" fill="var(--amber)"/>` +
-	`</svg>`
+	`</svg>` +
+	`<div class="wm">RPM Improved</div>` +
+	`<div class="wms">Reverse Proxy Manager Improved</div>`
 
 func errorPage(s pageSpec) string {
 	name := errorNames[s.Code]
@@ -138,7 +140,11 @@ func errorPage(s pageSpec) string {
 		`background:var(--paper);color:var(--ink);` +
 		`font-family:system-ui,-apple-system,"Segoe UI",sans-serif;line-height:1.6}` +
 		`.w{max-width:32rem;text-align:center}` +
-		`.mk{display:block;margin:0 auto 1.4rem}` +
+		`.mk{display:block;margin:0 auto .6rem}` +
+		`.wm{text-align:center;font-weight:700;font-size:1rem;letter-spacing:.22em;` +
+		`text-transform:uppercase;color:var(--ink)}` +
+		`.wms{text-align:center;font-size:.72rem;letter-spacing:.16em;` +
+		`text-transform:uppercase;color:var(--dim);margin:.25rem 0 1.4rem}` +
 		`.code{font-size:clamp(3.6rem,15vw,5.5rem);font-weight:700;line-height:1;` +
 		`letter-spacing:-.04em;margin:0}` +
 		`.amber .code{color:var(--t-amber)}.orange .code{color:var(--t-orange)}` +

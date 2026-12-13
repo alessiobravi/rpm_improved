@@ -116,6 +116,10 @@ services:
       # lab came to pass its suite while this was switched off.
       - APPSEC_ENABLED=true
       - APPSEC_BOUNCER_KEY=${APPSEC_BOUNCER_KEY:?set APPSEC_BOUNCER_KEY in deploy/lab/.env — cscli bouncers add}
+      # From the environment, never written here. It is a working key
+      # for whoever runs this lab, and a key in a published file is a
+      # key that has been disclosed -- however obviously placeholder it
+      # looks, and whatever it protects.
       - RPM_CROWDSEC_BOUNCER_KEY=${RPM_CROWDSEC_BOUNCER_KEY:?set RPM_CROWDSEC_BOUNCER_KEY in deploy/lab/.env}
       - RPM_CROWDSEC_MACHINE=rpm-core
       - RPM_CROWDSEC_PASSWORD=${RPM_CROWDSEC_PASSWORD:?set RPM_CROWDSEC_PASSWORD in deploy/lab/.env}

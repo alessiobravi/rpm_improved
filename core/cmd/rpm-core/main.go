@@ -391,6 +391,14 @@ func cmdServe() error {
 	if nerr := s.EnsureLocalNode(ctx, tid, local); nerr != nil {
 		return fmt.Errorf("ensure local node: %w", nerr)
 	}
+	// And the profiles, without which the host editor can offer nothing
+	// to inspect with.
+	// A warning, not a refusal to start. An installation that cannot be
+	// seeded is still an installation somebody can use and fix from the
+	// panel; one that will not boot is not.
+	if perr := s.EnsureProfiles(ctx, tid); perr != nil {
+		slog.Warn("could not seed the standard WAF profiles; create one in the panel", "err", perr)
+	}
 	svc := configured(s, cfg)
 	svc.Log = log
 

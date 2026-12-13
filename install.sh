@@ -190,6 +190,16 @@ else
   }
   set_var DATA_ENCRYPTION_KEY "$(openssl rand -base64 32)"
   set_var DB_PASSWORD         "$(openssl rand -hex 24)"
+  # CrowdSec will not accept a bouncer it has not been told about, and
+  # the control plane cannot poll decisions without one. Generated here
+  # so an installation has working IP reputation without a second setup
+  # step, and registered once so replacing the container does not
+  # re-roll what every proxy is already using.
+  CS_KEY="$(openssl rand -hex 24)"
+  AS_KEY="$(openssl rand -hex 24)"
+  set_var RPM_CROWDSEC_BOUNCER_KEY "$CS_KEY"
+  set_var APPSEC_BOUNCER_KEY       "$AS_KEY"
+  set_var BOUNCER_KEYS "rpm-proxy:$CS_KEY rpm-appsec:$AS_KEY"
   set_var RPM_BACKUP_PASSPHRASE "$(openssl rand -hex 24)"
   [ "$VERSION" != "latest" ] && set_var RPM_VERSION "${VERSION#v}"
   [ -n "$HTTP_PORT" ]  && set_var PROXY_HTTP_PORT  "$HTTP_PORT"

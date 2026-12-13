@@ -379,7 +379,14 @@ export function FlowMap({ hostID, onClose, onEdit, onGo, docked, onDock, tick }:
     // The proxies that answer for this name, in their own column
     // right after the internet. Each runs the whole path to its
     // right, so everything downstream is fed by all of them.
-    if (it.stage.id === "internet" && flow.frontends?.length) {
+    // Only when there is more than one. A fleet of one is every
+    // installation on its first day, and a column headed "local ·
+    // PRIMARY" with a join dot after it said nothing: there is
+    // nothing to choose between, and this diagram is about what
+    // happens to a request, not what the deployment is called. The
+    // moment a second frontend exists the choice is real, and so is
+    // the column.
+    if (it.stage.id === "internet" && (flow.frontends?.length ?? 0) > 1) {
       const cy = 10 + DISC;
       const top = cy - ((flow.frontends.length - 1) * PITCH) / 2 - DISC;
       const fes = flow.frontends.map((fr, m) => {

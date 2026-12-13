@@ -947,3 +947,103 @@ func (s *Store) EnsureLocalNode(ctx context.Context, tenantID int64, agentURL st
 		WHERE NOT EXISTS (SELECT 1 FROM node WHERE tenant_id = $1)`, tenantID, agentURL)
 	return err
 }
+
+// seedFiles are the migrations that create the standard WAF profiles
+// and then settle their names.
+var seedFiles = []string{
+	"migrations/0003_waf_profiles.sql",
+	"migrations/0041_profiles.sql",
+	"migrations/0052_profile_names.sql",
+	"migrations/0062_watch_only_wording.sql",
+}
+
+// splitSQL breaks a migration into statements, ignoring semicolons
+// inside string literals. A doubled quote inside a literal toggles
+// twice and so takes care of itself.
+func splitSQL(body string) []string {
+	var out []string
+	var b strings.Builder
+	inStr := false
+	for _, r := range body {
+		switch {
+		case r == '\'':
+			inStr = !inStr
+			b.WriteRune(r)
+		case r == ';' && !inStr:
+			out = append(out, b.String())
+			b.Reset()
+		default:
+			b.WriteRune(r)
+		}
+	}
+	out = append(out, b.String())
+	return out
+}
+
+// seedStatements keeps only the statements that put profiles in place.
+// The files also create the table and its indexes, and replaying those
+// fails on a database that already has them -- which is every database
+// this runs on.
+func seedStatements(body string) []string {
+	var out []string
+	for _, st := range splitSQL(body) {
+		t := st
+		// Strip leading comment lines so the prefix test sees the verb.
+		for {
+			t = strings.TrimSpace(t)
+			if strings.HasPrefix(t, "--") {
+				if nl := strings.IndexByte(t, '\n'); nl >= 0 {
+					t = t[nl+1:]
+					continue
+				}
+				t = ""
+			}
+			break
+		}
+		u := strings.ToUpper(t)
+		if strings.HasPrefix(u, "INSERT INTO WAF_PROFILE") ||
+			strings.HasPrefix(u, "UPDATE WAF_PROFILE") {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// EnsureProfiles gives a tenant the standard WAF profiles.
+//
+// Those migrations seed with "FROM tenant t". On a database that
+// already had an installation, that found one. On a fresh one it found
+// nothing: the tenant is created by the server at startup, after
+// migrations have run. The lab never showed it, because there
+// `rpm-core seed` made the tenant first.
+//
+// So a real installation came up with no profiles at all, and the host
+// editor could offer no engine to inspect with -- open-appsec, the
+// product's main protection, unreachable from its own interface with
+// nothing saying why.
+//
+// The statements are replayed rather than transcribed, because a second
+// copy would be a second thing to keep in step. They are written to be
+// idempotent, so a tenant that already has these keeps what it has.
+func (s *Store) EnsureProfiles(ctx context.Context, tenantID int64) error {
+	var n int
+	if err := s.Pool.QueryRow(ctx,
+		`SELECT count(*) FROM waf_profile WHERE tenant_id = $1`, tenantID).Scan(&n); err != nil {
+		return err
+	}
+	if n > 0 {
+		return nil
+	}
+	for _, f := range seedFiles {
+		body, err := migrationsFS.ReadFile(f)
+		if err != nil {
+			return fmt.Errorf("read %s: %w", f, err)
+		}
+		for _, st := range seedStatements(string(body)) {
+			if _, err := s.Pool.Exec(ctx, st); err != nil {
+				return fmt.Errorf("seed from %s: %w", f, err)
+			}
+		}
+	}
+	return nil
+}

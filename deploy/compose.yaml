@@ -101,6 +101,22 @@ services:
       - .env
     environment:
       - RPM_CROWDSEC_CTL_DIR=/ext/crowdsec
+      # The two engines this panel offers. Both default on, because the
+      # compose file ships the containers that do the work -- and a
+      # toggle in the interface that renders to nothing is worse than no
+      # toggle. With CrowdSec off, turning on IP reputation for a host
+      # changed the rendered configuration not at all: no diagram entry,
+      # nothing to apply, and nothing saying why.
+      - RPM_CROWDSEC_ENABLED=${RPM_CROWDSEC_ENABLED:-true}
+      - APPSEC_ENABLED=${APPSEC_ENABLED:-true}
+      # Turning the engines on is not enough on its own: the control
+      # plane has to know where CrowdSec is and hold a key it will
+      # accept. Enabling them without this answered every CrowdSec
+      # screen with "CrowdSec is not configured".
+      - RPM_CROWDSEC_LAPI_URL=${RPM_CROWDSEC_LAPI_URL:-http://crowdsec:8080}
+      - RPM_CROWDSEC_BOUNCER_KEY=${RPM_CROWDSEC_BOUNCER_KEY:-}
+      - APPSEC_ENDPOINT=${APPSEC_ENDPOINT:-crowdsec:7422}
+      - APPSEC_BOUNCER_KEY=${APPSEC_BOUNCER_KEY:-}
       # Required. `openssl rand -base64 32`. See .env.example.
       - DATA_ENCRYPTION_KEY=${DATA_ENCRYPTION_KEY:?set DATA_ENCRYPTION_KEY — openssl rand -base64 32}
       - RPM_DB_DSN=postgres://rpm:${DB_PASSWORD:?set DB_PASSWORD}@rpm-db:5432/rpm?sslmode=disable
@@ -179,7 +195,11 @@ services:
       interval: 10s
 
   crowdsec:
-    profiles: [crowdsec]
+    # Not behind a profile. It was opt-in, and the panel offered IP
+    # reputation and CrowdSec AppSec whether or not anybody had opted
+    # in -- so the lab, which always ran it, worked, and a real
+    # installation silently did nothing. Set RPM_CROWDSEC_ENABLED=false
+    # to turn the features off; that is the switch, not this.
     image: ghcr.io/alessiobravi/rpm-crowdsec:${RPM_VERSION:?set RPM_VERSION}
     restart: unless-stopped
     # Everything .env holds, inside the container.
@@ -198,6 +218,12 @@ services:
       # The floor. With the panel, collections are chosen in
       # Settings and installed on top of these.
       - COLLECTIONS=crowdsecurity/nginx crowdsecurity/base-http-scenarios
+      # Registered once and reused, so replacing this container does not
+      # re-roll the keys every proxy is already using. Empty is fine:
+      # CrowdSec runs on the community list without registering anything,
+      # and a bouncer key only matters for the control plane polling
+      # decisions. Requiring one stopped compose from parsing at all.
+      - BOUNCER_KEYS=${BOUNCER_KEYS:-}
     volumes:
       - nginx-logs:/var/log/nginx:ro
       - csctl:/ext/crowdsec          # desired.json, written by rpm-core
