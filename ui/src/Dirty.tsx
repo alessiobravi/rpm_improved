@@ -130,3 +130,34 @@ export function useDirtyForm(key: string, values: unknown, save: () => Promise<v
   // Nothing to compare against yet is not the same as unchanged.
   useSaver(key, base.current !== null && base.current !== now, run);
 }
+
+/** One button for a whole page, the way Settings does it.
+ *
+ *  A section with its own Save button looked complete and was not: the
+ *  dirty baseline only resets when a save goes through this bar, so
+ *  saving a phone number in place and then leaving still asked whether
+ *  to keep the changes. One button per page, one answer to one
+ *  question.
+ */
+export function SaveBar({ formKey, ownSave, busy, values }: {
+  /** Unique per page, so two pages do not register the same saver. */
+  formKey: string;
+  ownSave: () => Promise<void> | void; busy: boolean;
+  /** What the page holds, so "unsaved" means something was typed. */
+  values: unknown;
+}) {
+  const { dirty, saveAll } = useDirty();
+  // The page's own fields are a saver like any other, so one press
+  // covers them and every section at once — but only when they have
+  // actually been edited, or leaving an untouched page would ask.
+  useDirtyForm(formKey, values, async () => { await ownSave(); });
+  const any = dirty;
+  return (
+    <div className="savebar">
+      <button className="btn primary" disabled={busy || !any}
+        onClick={() => saveAll()}>
+        {busy ? "Saving…" : any ? "Save changes" : "Everything saved"}
+      </button>
+    </div>
+  );
+}

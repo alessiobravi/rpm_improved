@@ -3,7 +3,7 @@ import { CSConsole } from "./CSConsole";
 import { Sec, Section, Pill, Loading, Empty, Field } from "./ui";
 import { MailRelay } from "./Alerts";
 import { notify, useErrorToast } from "./Toasts";
-import { useDirtyForm, useDirty } from "./Dirty";
+import { useDirtyForm, SaveBar } from "./Dirty";
 import { get, post, put, del, Unauthorized,
   type Settings as S, type GeoIPStatus } from "./api";
 
@@ -203,7 +203,7 @@ export function SettingsScreen({ onChanged }: { onChanged: () => void }) {
         onSettled={() => setLocLoaded(true)} />
     </Section>
 
-    <SaveBar ownSave={save} busy={busy}
+    <SaveBar formKey="settings-page" ownSave={save} busy={busy}
       values={loaded && locLoaded ? { allow, trusted, loc, failOpen } : null} />
 
   </>);
@@ -554,23 +554,3 @@ function MaxMindKey({ onSaved }: { onSaved: () => void }) {
  *  still outstanding. Sections register what they can save; this
  *  presses all of them, and says plainly when there is nothing to do.
  */
-function SaveBar({ ownSave, busy, values }: {
-  ownSave: () => Promise<void> | void; busy: boolean;
-  /** What the page holds, so "unsaved" means something was typed. */
-  values: unknown;
-}) {
-  const { dirty, saveAll } = useDirty();
-  // The page's own fields are a saver like any other, so one press
-  // covers them and every section at once — but only when they have
-  // actually been edited, or leaving an untouched page would ask.
-  useDirtyForm("settings-page", values, async () => { await ownSave(); });
-  const any = dirty;
-  return (
-    <div className="savebar">
-      <button className="btn primary" disabled={busy || !any}
-        onClick={() => saveAll()}>
-        {busy ? "Saving…" : any ? "Save changes" : "Everything saved"}
-      </button>
-    </div>
-  );
-}

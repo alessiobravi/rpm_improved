@@ -4,7 +4,7 @@ import { Sec, Pill, Loading, Field } from "./ui";
 import { Help } from "./Tip";
 import { notify, useErrorToast } from "./Toasts";
 import { tipsOn, setTips as setTipsPref } from "./Settings";
-import { useDirtyForm } from "./Dirty";
+import { SaveBar } from "./Dirty";
 
 type P = {
   name: string; email: string; phone: string; roles: string[];
@@ -59,7 +59,8 @@ export function AccountScreen({ onChanged }: { onChanged: () => void }) {
     } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
   };
 
-  useDirtyForm("profile", p && { name: p.name, email: p.email, phone: p.phone }, save);
+  // Registered by the bar at the foot of the page, so one button
+  // saves everything here and the baseline resets with it.
 
   if (!p) return <Loading />;
 
@@ -119,7 +120,6 @@ export function AccountScreen({ onChanged }: { onChanged: () => void }) {
           placeholder="+39 ..." />
       </Field>
       <div className="row" style={{ marginTop: 11, gap: 12 }}>
-        <button className="btn primary" onClick={save} disabled={busy}>Save</button>
         <span className="sub">Roles: {p.roles.join(", ") || "none"} — only an owner can change these.</span>
       </div>
       {p.last_login_at && (
@@ -234,5 +234,8 @@ export function AccountScreen({ onChanged }: { onChanged: () => void }) {
         {canPasskey ? "Register a passkey" : "Not available over plain http"}
       </button>
     </div>
+      <SaveBar formKey="profile" ownSave={save} busy={busy}
+        values={p && { name: p.name, email: p.email, phone: p.phone }} />
+
   </>);
 }
