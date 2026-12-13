@@ -9,6 +9,26 @@ left for you to find.
 
 ## v0.6.2 — 2026-12-13
 
+- **"Attack" means one thing now.** The map, its tiles and the live
+  tail counted every recorded detection, so a host in a detect profile
+  counted its own API calls: 5377 recorded and "25.8% of all traffic
+  was an attack" on an installation whose attacks were 32 events out of
+  15,562 requests. High and critical is what the engine was confident
+  about, and that is what these screens mean. Events are still stored
+  at every severity, and the live tail offers "everything recorded".
+- **The panel's own API is exempt from inspection.** Publishing the
+  panel through its own proxy and then putting a WAF profile on it
+  meant inspecting the control plane's own traffic — noise at best, a
+  locked-out administrator at worst. A narrow exception is created
+  once, appears on the Exceptions screen, and stays deleted if removed.
+- **Your account saves like Settings.** It had a Save button of its
+  own that wrote the change without clearing the page, so saving a
+  phone number and leaving still asked whether to keep it.
+- **A single sample draws something.** Three dashboard panels said "a
+  line needs two" and drew nothing, which reads as broken rather than
+  young on a small or new installation.
+
+
 - **The Attacks screen shows attacks.** A host in a detect profile
   records everything the engine finds faintly odd; on one installation
   that was 3873 Medium detections, nearly all of them the panel's own
