@@ -42,6 +42,17 @@ services:
       - bundles:/var/lib/rpm
       - nginx-logs:/var/log/nginx
       - cache:/var/cache/nginx/rpm
+      # The same volume the open-appsec agent reads its policy from.
+      #
+      # The reload agent writes the bundle's local_policy.yaml into
+      # RPM_APPSEC_POLICY_DIR when it activates a revision; the agent
+      # beside it loads from there. Without this mount the write landed
+      # in this container's own filesystem and the agent's directory
+      # stayed empty -- so open-appsec held no policy, inspected
+      # nothing, and no site was ever protected by it however the panel
+      # was set. The lab shares a host directory between the two, which
+      # is why it worked there and only there.
+      - policy:/ext/appsec
     networks: [edge, control]
 
   appsec-agent:

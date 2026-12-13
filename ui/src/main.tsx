@@ -115,6 +115,20 @@ const INTRO: Record<string, string> = {
   notifications: "Where alerts go: webhooks with HMAC signing, or email over SMTP.",
 };
 
+// The hash is user input, and it was trusted twice over: it became the
+// route, and the route became the heading when no title matched. So
+// #settings/../../etc/password put "settings/../../etc/password" at the
+// top of the panel in the product's own voice. React escapes it, so it
+// was never script -- but a page that will print whatever a link tells
+// it to is a page that can be made to say anything, and the address bar
+// is the one part of a URL people check.
+//
+// A screen or the dashboard. Nothing else gets through.
+function screenOrDashboard(raw: string): string {
+  const r = (raw || "").split("?")[0];
+  return Object.prototype.hasOwnProperty.call(TITLES, r) ? r : "dashboard";
+}
+
 const TITLES: Record<string, [string, string]> = {
   statistics: ["Numbers across the fleet", "Statistics"],
   alerts: ["Who hears about it", "Alerts"],
@@ -320,7 +334,7 @@ function Dashboard({ d, nodes, protection, health, go }: {
 }
 
 function Shell({ onSignedOut }: { onSignedOut: () => void }) {
-  const [route, setRoute] = useState((location.hash.slice(1) || "dashboard").split("?")[0]);
+  const [route, setRoute] = useState(screenOrDashboard(location.hash.slice(1)));
   // The router effect runs once, so it reads these through refs
   // rather than closing over a stale route and a stale guard.
   const routeRef = useRef(route);
@@ -410,7 +424,7 @@ function Shell({ onSignedOut }: { onSignedOut: () => void }) {
     // pane left standing while the list behind it becomes another
     // screen is showing a host that is no longer part of the view.
     const h = () => {
-      const raw = location.hash.slice(1) || "dashboard";
+      const raw = screenOrDashboard(location.hash.slice(1));
       const [r, qs] = raw.split("?");
       const go = () => {
         setRoute(r || "dashboard");
@@ -587,7 +601,7 @@ function Shell({ onSignedOut }: { onSignedOut: () => void }) {
   const navItem = NAV.flatMap((g) => g.items.map((it) => ({ ...it, tone: g.tone })))
     .find((it) => it.id === route);
   const eyebrow = TITLES[route]?.[0] ?? "";
-  const title = navItem?.label ?? TITLES[route]?.[1] ?? route;
+  const title = navItem?.label ?? TITLES[route]?.[1] ?? "Dashboard";
   const unprotected = dash?.unprotected ?? 0;
 
   return (
@@ -832,7 +846,7 @@ createRoot(document.getElementById("root")!).render(
 
 /** Presence needs the route, and the route lives in the hash. */
 function Root() {
-  const [route, setRoute] = useState(() => (location.hash.slice(1).split("?")[0] || "dashboard"));
+  const [route, setRoute] = useState(() => screenOrDashboard(location.hash.slice(1)));
   useEffect(() => {
     const h = () => setRoute(location.hash.slice(1).split("?")[0] || "dashboard");
     addEventListener("hashchange", h);
