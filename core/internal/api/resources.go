@@ -527,7 +527,8 @@ func (a *API) listEvents(w http.ResponseWriter, r *http.Request) {
 	}
 	q := r.URL.Query()
 	f := store.EventFilter{SourceIP: q.Get("source_ip"), EventID: q.Get("event_id"),
-		Action: q.Get("action"), IncludeInternal: q.Get("internal") == "true"}
+		Action:      q.Get("action"),
+		MinSeverity: q.Get("min_severity"), IncludeInternal: q.Get("internal") == "true"}
 	if v := q.Get("host_id"); v != "" {
 		if id, err := strconv.ParseInt(v, 10, 64); err == nil {
 			f.HostID = &id

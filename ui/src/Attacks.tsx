@@ -159,6 +159,11 @@ export function Attacks({ hosts, onChanged, initialQuery }: {
   const [daily, setDaily] = useState<Daily | null>(null);
   const [hostID, setHostID] = useState<string>("");
   const [action, setAction] = useState<string>("");
+  // High and above by default. A detect profile records every request
+  // the engine finds faintly odd -- a single-page application makes
+  // thousands, and they bury the handful that matter. The quieter
+  // ones are one selection away; they are not what this screen is for.
+  const [minSev, setMinSev] = useState<string>("High");
   // Arrives pre-filled when something linked here with an incident id.
   const [q, setQ] = useState(initialQuery ?? "");
   const [open, setOpen] = useState<WAFEvent | null>(null);
@@ -167,13 +172,14 @@ export function Attacks({ hosts, onChanged, initialQuery }: {
     const p = new URLSearchParams();
     if (hostID) p.set("host_id", hostID);
     if (action) p.set("action", action);
+    if (minSev) p.set("min_severity", minSev);
     if (q.trim()) p.set(/^[0-9a-f-]{8,}$/i.test(q.trim()) ? "event_id" : "source_ip", q.trim());
     p.set("limit", "200");
     get<WAFEvent[]>(`/events?${p}`).then(setEvents).catch(() => setEvents([]));
     const d = new URLSearchParams({ days: "30" });
     if (hostID) d.set("host_id", hostID);
     get<Daily>(`/events/daily?${d}`).then(setDaily).catch(() => setDaily(null));
-  }, [hostID, action, q]);
+  }, [hostID, action, q, minSev]);
 
   const cols: Col<WAFEvent>[] = [
     { key: "at", head: "when", width: "150px", cell: (e) => <span className="mono">{e.at}</span> },
@@ -210,6 +216,13 @@ export function Attacks({ hosts, onChanged, initialQuery }: {
       <select className="sel" value={hostID} onChange={(e) => setHostID(e.target.value)}>
           <option value="">every host</option>
           {(hosts ?? []).map((h) => <option key={h.id} value={h.id}>{h.domains[0]}</option>)}
+        </select>
+      <select className="sel" value={minSev} onChange={(e) => setMinSev(e.target.value)}
+          title="In detect mode the engine records anything it finds faintly odd. This decides what the screen shows.">
+          <option value="High">high and critical</option>
+          <option value="Critical">critical only</option>
+          <option value="Medium">medium and above</option>
+          <option value="">everything recorded</option>
         </select>
       <select className="sel" value={action} onChange={(e) => setAction(e.target.value)}>
           <option value="">blocked and logged</option>

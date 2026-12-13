@@ -119,7 +119,14 @@ type EventFilter struct {
 	SourceIP string
 	EventID  string
 	Action   string
-	Limit    int
+	// MinSeverity drops anything below it. In detect mode the engine
+	// records every request it finds faintly odd, and a single-page
+	// application generates thousands: on one installation here, 3695
+	// Medium detections buried 16 High and 4 Critical. A profile set to
+	// "critical only" governs what is BLOCKED, never what is logged, so
+	// the screen filled with its own panel's API calls.
+	MinSeverity string
+	Limit       int
 	// IncludeInternal surfaces our own probes, which are hidden by default.
 	IncludeInternal bool
 }
@@ -134,14 +141,22 @@ func (s *Store) WAFEvents(ctx context.Context, tenant int64, f EventFilter) ([]W
 		       e.confidence, e.attack_type, e.matched, e.event_id, e.internal,
 		       e.matched_sample, e.matched_location, e.rule_name, e.practice_name, e.threat_level
 		FROM waf_event e LEFT JOIN node n ON n.id = e.node_id
+		CROSS JOIN LATERAL (SELECT CASE lower(e.severity)
+		    WHEN 'critical' THEN 4 WHEN 'high' THEN 3
+		    WHEN 'medium' THEN 2 WHEN 'low' THEN 1 ELSE 0 END AS rank) sev
+		CROSS JOIN LATERAL (SELECT CASE lower($8)
+		    WHEN 'critical' THEN 4 WHEN 'high' THEN 3
+		    WHEN 'medium' THEN 2 WHEN 'low' THEN 1 ELSE 0 END AS rank) want
 		WHERE e.tenant_id = $1
 		  AND ($7 OR NOT e.internal)
 		  AND ($2::bigint IS NULL OR e.proxy_host_id = $2)
 		  AND ($3 = '' OR e.source_ip = $3)
 		  AND ($4 = '' OR e.event_id = $4)
 		  AND ($5 = '' OR e.action = $5)
+		  AND ($8 = '' OR COALESCE(NULLIF(sev.rank, 0), 0) >= COALESCE(NULLIF(want.rank, 0), 0))
 		ORDER BY e.at DESC LIMIT $6`,
-		tenant, f.HostID, f.SourceIP, f.EventID, f.Action, f.Limit, f.IncludeInternal)
+		tenant, f.HostID, f.SourceIP, f.EventID, f.Action, f.Limit, f.IncludeInternal,
+		f.MinSeverity)
 	if err != nil {
 		return nil, err
 	}
