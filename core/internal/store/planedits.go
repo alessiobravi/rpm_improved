@@ -33,13 +33,17 @@ func (s *Store) EditsSinceApply(ctx context.Context, tenant int64, limit int) ([
 		SELECT a.created_at, a.actor, a.action, a.object_type,
 		       coalesce(
 		         (SELECT h.domains[1] FROM proxy_host h
-		           WHERE a.object_type = 'proxy_host' AND h.id = a.object_id),
+		           WHERE a.object_type = 'proxy_host' AND a.object_id ~ '^[0-9]+$'
+		           AND h.id = a.object_id::bigint),
 		         (SELECT c.nice_name FROM certificate c
-		           WHERE a.object_type = 'certificate' AND c.id = a.object_id),
+		           WHERE a.object_type = 'certificate' AND a.object_id ~ '^[0-9]+$'
+		           AND c.id = a.object_id::bigint),
 		         (SELECT w.name FROM waf_profile w
-		           WHERE a.object_type = 'waf_profile' AND w.id = a.object_id),
+		           WHERE a.object_type = 'waf_profile' AND a.object_id ~ '^[0-9]+$'
+		           AND w.id = a.object_id::bigint),
 		         (SELECT n.name FROM node n
-		           WHERE a.object_type = 'node' AND n.id = a.object_id),
+		           WHERE a.object_type = 'node' AND a.object_id ~ '^[0-9]+$'
+		           AND n.id = a.object_id::bigint),
 		         '')
 		  FROM audit_log a, live
 		 WHERE a.tenant_id = $1

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"github.com/alessiobravi/rpm_improved/core/internal/store"
+	"log/slog"
 	"sort"
 )
 
@@ -101,7 +102,14 @@ func (s *Service) Plan(ctx context.Context, tenant int64) (*PlanResult, error) {
 		}
 	}
 	// What was done, not only what differs.
-	if ed, eerr := s.Store.EditsSinceApply(ctx, tenant, 50); eerr == nil {
+	// Say so when this fails. It used to be `if eerr == nil`, so a
+	// broken query left the list empty and the dialog said "nothing was
+	// recorded since the last apply" -- which reads as a fact about the
+	// fleet rather than a fault, and is how this went unnoticed.
+	if ed, eerr := s.Store.EditsSinceApply(ctx, tenant, 50); eerr != nil {
+		slog.Warn("could not list what changed since the last apply",
+			"tenant", tenant, "err", eerr)
+	} else {
 		out.Edits = ed
 	}
 	if out.Edits == nil {
