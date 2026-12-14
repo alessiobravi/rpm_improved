@@ -7,6 +7,47 @@ while it is below 1.0: the interface may still change between minor
 versions, and anything that does will be said here plainly rather than
 left for you to find.
 
+## v0.7.2 — 2026-12-14
+
+- **A node that loses its inspector puts itself back.** When the
+  inspection agent goes away and returns, the attachment can fail to
+  re-register and leave every site on the node dead — measured still
+  dead two minutes later, untouched, with a proxy restart the only
+  cure. A watchdog in the proxy now notices and does that restart
+  itself, recovering in about ninety seconds with nobody watching. It
+  gives up after three attempts rather than flapping, because an agent
+  that is down is not something restarting the proxy can fix.
+  `RPM_WATCHDOG=false` switches it off.
+
+- **Errors say what happened.** The panel threw
+  `new Error(body.error || r.statusText)`. HTTP/2 carries no reason
+  phrase, so over HTTP/2 every error that was not our own JSON became
+  a red box with nothing in it, and a save that failed validation
+  looked exactly like a button that did nothing.
+
+- **An apply no longer makes the panel report failures at itself.** A
+  WAF policy change takes the proxy out for about four seconds —
+  measured, seventeen consecutive dead connections. A panel published
+  through the proxy it configures rides that out now instead of
+  showing "Failed to fetch".
+
+- **The failure mode is a setting, not a file on the host.** Settings →
+  Protection, beside the inspection window, saying what each choice
+  costs — including that fail-closed refuses a host set to detect.
+
+- **The WAF stops breaking two things this product needs.**
+  `/.well-known/acme-challenge/` and `/__rpm/probe` are exempt on every
+  host. Refused, neither failed in a way that pointed at protection:
+  certificates silently stopped renewing, and healthy nodes showed as
+  down. There is also an **RPM Improved** preset for the panel's own
+  API, to apply to whichever host publishes it.
+
+- **CrowdSec says why the Central API refused.** A 403 was arriving as
+  "registration failed" with the reason discarded. It now prints what
+  cscli said, and explains that a 403 is the Central API rate-limiting
+  the address, which clears by itself and which re-registering makes
+  worse.
+
 ## v0.7.1 — 2026-12-14
 
 - **An install that does not work no longer prints "Installed."** A
