@@ -1,0 +1,114 @@
+#!/bin/sh
+# Put the node back when the inspector leaves it stuck.
+#
+# Failing closed means a request nobody could inspect is refused, which
+# is the point. What is NOT the point is the state this node reaches
+# when the agent goes away and comes back: the attachment fails to
+# re-register, logs "Failed to register to Attachments Manager
+# service", and every site stays dead afterwards. Measured: still dead
+# two minutes after the agent returned, with nothing probing it. The
+# only cure found was restarting this container.
+#
+# So this does that by itself rather than waiting for somebody to
+# notice at the wrong hour. nginx is PID 1 here and the service is
+# `restart: unless-stopped`, so ending it IS the restart -- no docker
+# socket, no privilege, nothing this container cannot already do to
+# itself.
+#
+# Deliberately slow to act. A restart costs a few seconds of every site
+# on the node, so it takes a sustained failure to earn one, and a floor
+# between restarts stops a genuinely broken node from flapping.
+set -u
+
+PROBE_URL="${RPM_WATCHDOG_URL:-http://127.0.0.1:${RPM_PROBE_PORT:-8081}/__rpm/probe}"
+INTERVAL="${RPM_WATCHDOG_INTERVAL:-10}"   # seconds between checks
+FAILURES="${RPM_WATCHDOG_FAILURES:-6}"    # consecutive misses before acting
+FLOOR="${RPM_WATCHDOG_FLOOR:-600}"        # seconds between restarts
+GIVE_UP="${RPM_WATCHDOG_GIVE_UP:-3}"      # restarts before it stops trying
+STATE="${RPM_WATCHDOG_STATE:-/var/lib/rpm/.attachment-watchdog}"
+
+case "${RPM_WATCHDOG:-true}" in
+  0|false|FALSE|False|no|off)
+    echo "attachment-watchdog: disabled" >&2
+    exit 0 ;;
+esac
+
+# Nothing to supervise until nginx is up, and nothing to judge until it
+# has had time to register.
+while ! pgrep -x nginx >/dev/null 2>&1; do sleep 2; done
+sleep 30
+
+# The floor and the attempt count live in a FILE, not in this process.
+#
+# They were variables once. A variable resets when the container
+# restarts, and this script's whole job is restarting the container, so
+# the floor it was meant to enforce never applied twice: a node that
+# stayed broken got restarted every minute for as long as it stayed
+# broken. That is worse than the fault it was built for, and it is
+# exactly what happened the first time it ran.
+read_state() {
+    last_restart=0; attempts=0
+    if [ -r "$STATE" ]; then
+        read -r last_restart attempts < "$STATE" 2>/dev/null || true
+        case "$last_restart" in ''|*[!0-9]*) last_restart=0 ;; esac
+        case "$attempts"     in ''|*[!0-9]*) attempts=0 ;; esac
+    fi
+}
+
+write_state() {
+    printf '%s %s\n' "$1" "$2" > "$STATE" 2>/dev/null || \
+        echo "attachment-watchdog: cannot write $STATE; the restart floor will not survive a restart" >&2
+}
+
+read_state
+# A node that has been healthy for a long while has earned a clean slate.
+if [ "$attempts" -gt 0 ] && [ $(( $(date +%s) - last_restart )) -gt $((FLOOR * 6)) ]; then
+    echo "attachment-watchdog: healthy since the last attempt; clearing the count" >&2
+    write_state 0 0
+fi
+
+consecutive=0
+
+while :; do
+    sleep "$INTERVAL"
+
+    if wget -q -T 5 -O /dev/null "$PROBE_URL" 2>/dev/null; then
+        [ "$consecutive" -gt 0 ] && \
+            echo "attachment-watchdog: answering again after $consecutive misses" >&2
+        consecutive=0
+        continue
+    fi
+
+    # nginx gone is not this script's problem: PID 1 dying restarts the
+    # container on its own, and acting here would only race it.
+    pgrep -x nginx >/dev/null 2>&1 || continue
+
+    consecutive=$((consecutive + 1))
+    echo "attachment-watchdog: no answer from the node's own probe ($consecutive/$FAILURES)" >&2
+    [ "$consecutive" -lt "$FAILURES" ] && continue
+
+    read_state
+    now="$(date +%s)"
+
+    if [ "$attempts" -ge "$GIVE_UP" ]; then
+        echo "attachment-watchdog: $attempts restarts have not fixed this. Not restarting again." >&2
+        echo "attachment-watchdog: the inspection agent is probably down, and no restart of" >&2
+        echo "attachment-watchdog: this container can help with that. Look at appsec-agent." >&2
+        consecutive=0
+        sleep "$((FLOOR))"
+        continue
+    fi
+
+    if [ "$last_restart" -ne 0 ] && [ $((now - last_restart)) -lt "$FLOOR" ]; then
+        echo "attachment-watchdog: a restart ${FLOOR}s ago did not fix it; waiting rather than looping" >&2
+        consecutive=0
+        continue
+    fi
+
+    echo "attachment-watchdog: nginx is up and the node has not answered for $((consecutive * INTERVAL))s." >&2
+    echo "attachment-watchdog: that is what a stuck attachment looks like. Restarting." >&2
+    write_state "$now" "$((attempts + 1))"
+    consecutive=0
+    kill -QUIT 1 2>/dev/null || kill -TERM 1 2>/dev/null
+    sleep 30
+done

@@ -118,6 +118,7 @@ COPY --chmod=0644 njs/crowdsec.js /usr/share/nginx/njs/crowdsec.js
 COPY --chmod=0644 njs/counters.js /usr/share/nginx/njs/counters.js
 COPY --chmod=0644 njs/blockpage.js /usr/share/nginx/njs/blockpage.js
 
+COPY --chmod=0755 bin/attachment-watchdog /usr/local/bin/attachment-watchdog
 COPY entrypoint.sh /usr/local/bin/rpm-entrypoint
 RUN chmod +x /usr/local/bin/rpm-entrypoint
 

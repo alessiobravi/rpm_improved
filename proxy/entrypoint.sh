@@ -67,6 +67,11 @@ if [ "$RPM_AGENT_ON" = "1" ]; then
   "$@" &
 fi
 
+# The watchdog runs beside nginx, not in front of it: nginx stays PID 1
+# so that ending it still restarts the container, and so that a crash is
+# handled by the supervisor rather than by a shell holding the slot.
+/usr/local/bin/attachment-watchdog &
+
 if [ -n "${NGX_PREFIX}" ]; then
   # -e for the same reason the agent passes it to `nginx -t`: nginx opens its
   # prefix-relative default error log BEFORE parsing the config, so running from

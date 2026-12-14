@@ -21,6 +21,18 @@ services:
     env_file:
       - .env
     environment:
+      # The supervisor for a stuck attachment. When the inspection agent
+      # goes away and comes back, the attachment can fail to re-register
+      # and leave every site dead -- measured at two minutes and still
+      # dead, with a container restart the only cure found. This notices
+      # and does that restart itself. It gives up after a few attempts
+      # rather than flapping, because a node that stays broken after
+      # three restarts has something a restart cannot fix.
+      - RPM_WATCHDOG=${RPM_WATCHDOG:-true}
+      - RPM_WATCHDOG_INTERVAL=${RPM_WATCHDOG_INTERVAL:-10}
+      - RPM_WATCHDOG_FAILURES=${RPM_WATCHDOG_FAILURES:-6}
+      - RPM_WATCHDOG_FLOOR=${RPM_WATCHDOG_FLOOR:-600}
+      - RPM_WATCHDOG_GIVE_UP=${RPM_WATCHDOG_GIVE_UP:-3}
       # Where the reload agent writes the WAF policy, which has to be
       # the directory the open-appsec agent loads from. Set here rather
       # than left to .env: the shipped .env does not carry it, so the

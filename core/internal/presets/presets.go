@@ -36,6 +36,20 @@ type Preset struct {
 // All is the catalogue, in the order it should be offered.
 var All = []Preset{
 	{
+		Key:  "rpm-improved",
+		Name: "RPM Improved",
+		Description: "This panel, published through the proxy it configures. Its own API " +
+			"carries long opaque tokens, JSON bodies and paths full of slashes and dots.",
+		Tradeoff: "Exempts the panel's API on the host you apply it to, and nothing else. " +
+			"Without it a sensitive profile refuses the control plane, which is how an " +
+			"administrator locks themselves out of the thing they would use to fix it. " +
+			"Apply it only to the host that actually serves this panel.",
+		Exceptions: []Exception{
+			{URL: "/api/v1/", Why: "session tokens and JSON bodies read as injection"},
+			{URL: "/api/page/", Why: "the refusal page and its assets are served from here"},
+		},
+	},
+	{
 		Key:         "wordpress",
 		Name:        "WordPress",
 		Description: "Post and page editing sends HTML and SQL-like text through the admin, and admin-ajax carries arbitrary plugin payloads.",
