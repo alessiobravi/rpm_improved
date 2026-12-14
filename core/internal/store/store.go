@@ -1055,13 +1055,13 @@ func (s *Store) EnsureProfiles(ctx context.Context, tenantID int64) error {
 // and a WAF that refuses either breaks something the operator will
 // struggle to connect back to protection:
 //
-//   /.well-known/acme-challenge/  — how a certificate is issued and
-//     renewed. Blocked, issuance fails with a validation error from
-//     the CA, renewals stop silently, and certificates expire ninety
-//     days later with nothing in the logs that names the WAF.
+//	/.well-known/acme-challenge/  — how a certificate is issued and
+//	  renewed. Blocked, issuance fails with a validation error from
+//	  the CA, renewals stop silently, and certificates expire ninety
+//	  days later with nothing in the logs that names the WAF.
 //
-//   /__rpm/probe — how a node reports that it is alive. Blocked, the
-//     fleet shows the node down while it is serving perfectly well.
+//	/__rpm/probe — how a node reports that it is alive. Blocked, the
+//	  fleet shows the node down while it is serving perfectly well.
 //
 // Neither carries user input. The challenge path is answered by the
 // control plane with a token the CA chose, and the probe returns a

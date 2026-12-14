@@ -29,7 +29,14 @@ let firing = false;
  *  Only for GETs. Retrying a POST that may already have been applied
  *  is how one apply becomes two.
  */
-const RETRY_AFTER_MS = [400, 1200, 2500];
+// Measured, not guessed: a WAF policy change takes the proxy out for
+// about four seconds, seventeen failed requests in a row on a quarter-
+// second poll, every one a dead connection rather than a status. The
+// first budget here summed to 4.1s of waiting and sat right on that
+// boundary, so it rode out most applies and gave up on the rest. This
+// one covers nine seconds across five tries, which clears a four
+// second gap with room for a slower node.
+const RETRY_AFTER_MS = [300, 800, 1500, 2500, 4000];
 
 function looksTransient(status: number, contentType: string): boolean {
   if (status === 502 || status === 503 || status === 504) return true;

@@ -213,7 +213,7 @@ type Bundle struct {
 
 	// WAFFailMode: "closed" refuses what could not be inspected,
 	// "open" serves it.
-	WAFFailMode string
+	WAFFailMode   string
 	GeoIPDatabase string
 	// GeoIPBody is written into the bundle when present. Like certificates,
 	// the file has to exist at a stable path before nginx -t runs, because a
