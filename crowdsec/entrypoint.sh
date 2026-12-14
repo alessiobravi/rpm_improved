@@ -50,8 +50,23 @@ case "${RPM_CROWDSEC_CAPI:-true}" in
           echo "rpm-crowdsec: already registered with the Central API"
       else
           echo "rpm-crowdsec: registering with the Central API (community blocklist)"
-          cscli capi register >/dev/null 2>&1 \
-              || echo "rpm-crowdsec: CAPI registration failed; the community list will be empty" >&2
+          # Keep what it said. The reason was thrown away here, so a refusal
+          # from the Central API arrived as "registration failed" and nothing
+          # else -- and the actual answer, a 403, is the one that tells you
+          # an engine from this address is already registered and that the
+          # stale one has to go from the console first.
+          if ! capi_err="$(cscli capi register 2>&1)"; then
+              echo "rpm-crowdsec: CAPI registration failed; the community list will be empty" >&2
+              echo "rpm-crowdsec: $(printf '%s' "$capi_err" | tail -1)" >&2
+              case "$capi_err" in
+                *403*|*Forbidden*)
+                  echo "rpm-crowdsec: a 403 here is the Central API rate-limiting this" >&2
+                  echo "rpm-crowdsec: address, not a problem with this installation. It is" >&2
+                  echo "rpm-crowdsec: triggered by repeated registrations or a restart" >&2
+                  echo "rpm-crowdsec: loop, and clears by itself in about an hour. Wait," >&2
+                  echo "rpm-crowdsec: then restart this container ONCE." >&2 ;;
+              esac
+          fi
       fi ;;
 esac
 

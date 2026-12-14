@@ -291,3 +291,22 @@ A configuration reload briefly opens a gap where a request can pass
 uninspected. This is a property of the data plane rather than
 something hidden: see [ADR 0011](adr/0011-reload-opens-a-waf-gap.md)
 for why it exists and what bounds it.
+
+
+## The community blocklist is empty and CAPI says 403
+
+`cscli capi register` answering `403 Forbidden` is the Central API
+rate-limiting your address. It is not a problem with the installation,
+and re-registering makes it worse.
+
+It is triggered by registering repeatedly from one IP — reinstalling,
+or a container that restarts in a loop — and on a free account it
+clears by itself in about an hour. Wait, then restart the CrowdSec
+container **once** and check:
+
+```
+docker compose exec crowdsec cscli capi status
+```
+
+Deleting the engine from the CrowdSec console does not help and loses
+the association: the limit is on the address, not the engine.
