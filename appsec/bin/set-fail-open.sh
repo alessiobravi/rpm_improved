@@ -34,6 +34,7 @@ CONF=/etc/cp/conf/cp-nano-http-transaction-handler-conf.json
 #      sharing this volume.
 #   3. 500, measured to inspect reliably where the shipped 50 did not.
 SHARED=/ext/appsec/fail-open-ms
+SHARED_MODE=/ext/appsec/fail-mode
 read_wanted() {
   if [ -r "$SHARED" ]; then
     v="$(tr -dc 0-9 < "$SHARED" | head -c 6)"
@@ -61,7 +62,15 @@ done
 [ -f "$CONF" ] || { echo "set-fail-open: $CONF never appeared; left at the shipped 50ms" >&2; exit 0; }
 
 apply() {
-  python3 - "$CONF" "$1" "${RPM_WAF_FAIL_MODE:-closed}" <<'PY'
+  # The bundle wins over the environment: it is what the panel last
+  # saved, and it reaches every node. The variable is the fallback for
+  # an install whose control plane has not applied yet.
+  wanted_mode="${RPM_WAF_FAIL_MODE:-closed}"
+  if [ -r "$SHARED_MODE" ]; then
+    m="$(tr -d '[:space:]' < "$SHARED_MODE" 2>/dev/null)"
+    case "$m" in open|closed) wanted_mode="$m" ;; esac
+  fi
+  python3 - "$CONF" "$1" "$wanted_mode" <<'PY'
 import json, sys
 path, ms, mode = sys.argv[1], int(sys.argv[2]), sys.argv[3].strip().lower()
 try:

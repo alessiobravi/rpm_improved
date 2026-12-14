@@ -272,6 +272,7 @@ func (s *Service) probe(ctx context.Context, tid int64) ([]store.Node, map[int64
 			Hosts: hs, AccessLists: collectAccessLists(hs), ACMEUpstream: s.ACMEUpstream,
 			GlobalAllowlist: set.GlobalAllowlist, TrustedProxies: set.TrustedProxies,
 			WAFFailOpenMS: set.WAFFailOpenMS,
+			WAFFailMode:   set.WAFFailMode,
 			GeoIPDatabase: set.GeoIPDatabase, GeoIPBody: geoBody, Resolver: s.Resolver,
 			SyslogAddress: s.SyslogAddress, Exceptions: modelExcs, CrowdSec: s.CrowdSec, BlockPage: s.BlockPage, UnblockURL: s.UnblockURL,
 			Redirections: redirects, DeadHosts: deadHosts, Streams: streams})
@@ -341,6 +342,7 @@ func (s *Service) Apply(ctx context.Context, tenant int64, message string) (*App
 			AccessLists: collectAccessLists(p.hosts), ACMEUpstream: s.ACMEUpstream,
 			GlobalAllowlist: in.set.GlobalAllowlist, TrustedProxies: in.set.TrustedProxies,
 			WAFFailOpenMS: in.set.WAFFailOpenMS,
+			WAFFailMode:   in.set.WAFFailMode,
 			GeoIPDatabase: in.set.GeoIPDatabase, GeoIPBody: in.geoBody, Resolver: s.Resolver,
 			SyslogAddress: s.SyslogAddress, Exceptions: in.excs, CrowdSec: s.CrowdSec, BlockPage: s.BlockPage, UnblockURL: s.UnblockURL,
 			Redirections: in.redirects, DeadHosts: in.deadHosts, Streams: in.streams})

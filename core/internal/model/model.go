@@ -210,6 +210,10 @@ type Bundle struct {
 	// it reaches every node through the one writer, like everything
 	// else; 0 leaves whatever the attachment ships with.
 	WAFFailOpenMS int
+
+	// WAFFailMode: "closed" refuses what could not be inspected,
+	// "open" serves it.
+	WAFFailMode string
 	GeoIPDatabase string
 	// GeoIPBody is written into the bundle when present. Like certificates,
 	// the file has to exist at a stable path before nginx -t runs, because a

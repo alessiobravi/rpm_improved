@@ -51,6 +51,7 @@ export function SettingsScreen({ onChanged }: { onChanged: () => void }) {
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [failOpen, setFailOpen] = useState("500");
+  const [failMode, setFailMode] = useState("closed");
   const file = useRef<HTMLInputElement>(null);
 
   const load = async () => {
@@ -61,6 +62,7 @@ export function SettingsScreen({ onChanged }: { onChanged: () => void }) {
       setAllow(a.global_allowlist.join("\n"));
       setTrusted(a.trusted_proxies.join("\n"));
       setFailOpen(String(a.waf_fail_open_ms ?? 500));
+      setFailMode(a.waf_fail_mode ?? "closed");
       setLoaded(true);
     } catch (e) {
       if (e instanceof Unauthorized) return;
@@ -79,6 +81,7 @@ export function SettingsScreen({ onChanged }: { onChanged: () => void }) {
         geoip_database: s?.geoip_database ?? "", geoip_updated_at: null,
         geoip_sha256: s?.geoip_sha256 ?? "",
         waf_fail_open_ms: Number(failOpen) || 0,
+        waf_fail_mode: failMode,
       });
       // Only when it has something to say: an empty pair means the card
       // never loaded or was cleared, and writing nulls here would undo
@@ -160,6 +163,43 @@ export function SettingsScreen({ onChanged }: { onChanged: () => void }) {
         lowering with the reputation layer, which acts on behaviour over time rather
         than on one request. Takes effect on the next <b>Apply</b>.
       </p>
+
+        <div style={{ marginTop: 18 }}>
+          <b>When that time runs out</b>
+          <p className="hint" style={{ marginTop: 4 }}>
+            This is the larger half of the decision, and until now it could only be
+            changed by editing a file on the host.
+          </p>
+          <label style={{ display: "flex", gap: 8, alignItems: "flex-start", marginTop: 10 }}>
+            <input type="radio" name="failmode" checked={failMode === "closed"}
+              onChange={() => setFailMode("closed")} style={{ marginTop: 3 }} />
+            <span>
+              <b>Refuse the request.</b> The default. Nothing reaches a site unexamined.
+              <span className="hint" style={{ display: "block", margin: "3px 0 0" }}>
+                If the inspection agent stops, this node stops serving &mdash; every
+                site on it, until you restart the proxy. A host set to detect is
+                refused too: the refusal happens before any policy is read, so its
+                mode does not apply.
+              </span>
+            </span>
+          </label>
+          <label style={{ display: "flex", gap: 8, alignItems: "flex-start", marginTop: 10 }}>
+            <input type="radio" name="failmode" checked={failMode === "open"}
+              onChange={() => setFailMode("open")} style={{ marginTop: 3 }} />
+            <span>
+              <b>Serve it anyway.</b> What open-appsec does, and Nginx Proxy Manager.
+              <span className="hint" style={{ display: "block", margin: "3px 0 0" }}>
+                A busy or failed inspector costs you examination rather than uptime.
+                Requests that could not be inspected are served without being seen.
+              </span>
+            </span>
+          </label>
+          <p className="hint" style={{ marginTop: 10 }}>
+            Neither setting covers the two the engine decides for itself: five failed
+            inspections in twenty seconds, or agent CPU above 85%, put it into
+            fail-open until it recovers. Takes effect on the next <b>Apply</b>.
+          </p>
+        </div>
     </div>
     </Section>
 
@@ -204,7 +244,7 @@ export function SettingsScreen({ onChanged }: { onChanged: () => void }) {
     </Section>
 
     <SaveBar formKey="settings-page" ownSave={save} busy={busy}
-      values={loaded && locLoaded ? { allow, trusted, loc, failOpen } : null} />
+      values={loaded && locLoaded ? { allow, trusted, loc, failOpen, failMode } : null} />
 
   </>);
 }

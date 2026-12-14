@@ -628,6 +628,18 @@ func Render(b model.Bundle) (*Result, error) {
 		Body: []byte(fmt.Sprintf("%d\n", b.WAFFailOpenMS)),
 		Mode: 0o644})
 
+	// The mode travels the same way, for the same reason: every node
+	// should learn it when it learns the policy, not from whatever was
+	// in that node's .env when somebody last recreated the container.
+	failMode := b.WAFFailMode
+	if failMode != "open" {
+		failMode = "closed"
+	}
+	files = append(files, File{
+		Path: "appsec/fail-mode",
+		Body: []byte(failMode + "\n"),
+		Mode: 0o644})
+
 	man, err := exec("bundle.json.tmpl", manifestView{
 		Revision: b.Revision, Mode: mode,
 		ProbePath: b.ProbePath, ProbePort: b.ProbePort,

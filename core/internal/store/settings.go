@@ -19,6 +19,10 @@ type TenantSettings struct {
 	// served without waiting for the verdict. 0 keeps whatever the
 	// attachment ships with. See migration 0070.
 	WAFFailOpenMS int `json:"waf_fail_open_ms"`
+
+	// WAFFailMode is what happens when that time runs out: "closed"
+	// refuses the request, "open" serves it. See migration 0077.
+	WAFFailMode string `json:"waf_fail_mode"`
 }
 
 func (s *Store) Settings(ctx context.Context, tenant int64) (*TenantSettings, error) {
@@ -26,10 +30,10 @@ func (s *Store) Settings(ctx context.Context, tenant int64) (*TenantSettings, er
 	err := s.Pool.QueryRow(ctx, `
 		SELECT global_allowlist, trusted_proxies, geoip_database,
 		       to_char(geoip_updated_at,'YYYY-MM-DD HH24:MI:SS'), geoip_sha256,
-		       waf_fail_open_ms
+		       waf_fail_open_ms, coalesce(waf_fail_mode,'closed')
 		FROM tenant_setting WHERE tenant_id=$1`, tenant).
 		Scan(&t.GlobalAllowlist, &t.TrustedProxies, &t.GeoIPDatabase, &t.GeoIPUpdatedAt, &t.GeoIPSHA256,
-			&t.WAFFailOpenMS)
+			&t.WAFFailOpenMS, &t.WAFFailMode)
 	if err != nil {
 		// A tenant created before this table exists still needs to work.
 		if _, e := s.Pool.Exec(ctx,
@@ -69,15 +73,28 @@ func (s *Store) SaveSettings(ctx context.Context, tenant int64, in TenantSetting
 			"the inspection window must be between 50 and 10000 ms, or 0 to keep the "+
 				"attachment's own default; got %d", in.WAFFailOpenMS)
 	}
+	// An unset mode means a caller that predates the column, not a
+	// request to change it: keep refusing rather than quietly start
+	// serving what could not be inspected.
+	mode := in.WAFFailMode
+	if mode == "" {
+		mode = "closed"
+	}
+	if mode != "open" && mode != "closed" {
+		return fmt.Errorf(
+			`the failure mode must be "closed" (refuse what could not be inspected) `+
+				`or "open" (serve it); got %q`, in.WAFFailMode)
+	}
 	_, err = s.Pool.Exec(ctx, `
 		INSERT INTO tenant_setting (tenant_id, global_allowlist, trusted_proxies,
-		                            waf_fail_open_ms, updated_at)
-		VALUES ($1,$2,$3,$4,now())
+		                            waf_fail_open_ms, waf_fail_mode, updated_at)
+		VALUES ($1,$2,$3,$4,$5,now())
 		ON CONFLICT (tenant_id) DO UPDATE SET
 		  global_allowlist=EXCLUDED.global_allowlist,
 		  trusted_proxies=EXCLUDED.trusted_proxies,
-		  waf_fail_open_ms=EXCLUDED.waf_fail_open_ms, updated_at=now()`,
-		tenant, allow, trusted, in.WAFFailOpenMS)
+		  waf_fail_open_ms=EXCLUDED.waf_fail_open_ms,
+		  waf_fail_mode=EXCLUDED.waf_fail_mode, updated_at=now()`,
+		tenant, allow, trusted, in.WAFFailOpenMS, mode)
 	return err
 }
 

@@ -100,8 +100,31 @@ async function once<T>(path: string, init: RequestInit | undefined, mutating: bo
   const ctype = r.headers.get("content-type") || "";
   if (!r.ok && looksTransient(r.status, ctype)) throw new Transient(String(r.status));
   const body = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error((body as any).error || r.statusText);
+  if (!r.ok) throw new Error((body as any).error || statusWords(r.status));
   return body as T;
+}
+
+/** Say what went wrong, even when nothing is willing to say it.
+ *
+ *  This used to fall back to r.statusText, which is fine over HTTP/1.1
+ *  and empty over HTTP/2 -- the protocol carries no reason phrase, so
+ *  the browser has none to give. The day this panel was served over
+ *  HTTP/2 every error that was not our own JSON turned into a red box
+ *  with nothing written in it, and a save that failed validation
+ *  looked exactly like a button that did nothing.
+ */
+function statusWords(status: number): string {
+  switch (status) {
+    case 400: return "the server rejected that as malformed (400)";
+    case 403: return "refused (403) — either not allowed, or protection blocked it";
+    case 404: return "not found (404)";
+    case 409: return "that conflicts with something already there (409)";
+    case 413: return "too large (413)";
+    case 429: return "too many requests (429) — wait a moment";
+    case 500: return "the server failed on that (500)";
+    case 501: return "not implemented (501)";
+    default:  return `the server answered ${status} with no explanation`;
+  }
 }
 
 export const get = <T,>(p: string) => api<T>(p);
@@ -270,6 +293,7 @@ export type Settings = {
   /** How long inspection may take before a request is served anyway.
    *  0 keeps whatever the attachment ships with. */
   waf_fail_open_ms: number;
+  waf_fail_mode?: string;
 };
 
 export type GeoIPStatus = {
