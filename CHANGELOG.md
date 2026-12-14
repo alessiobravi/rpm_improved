@@ -7,6 +7,50 @@ while it is below 1.0: the interface may still change between minor
 versions, and anything that does will be said here plainly rather than
 left for you to find.
 
+## v0.7.1 — 2026-12-14
+
+- **An install that does not work no longer prints "Installed."** A
+  clean install re-test reused a database volume from an earlier one,
+  so Postgres refused the newly generated password and rpm-core
+  crash-looped. The installer printed a single warning line, then the
+  full success message, and exited 0. It now says the installation is
+  not working, names a stale `rpm_pgdata` volume when it finds one,
+  gives the command for each case, and exits 1.
+
+- **`.env.example` named a node agent URL that cannot work.**
+  `RPM_NODE_AGENT_URL` shipped as `https://rpm-proxy:9443`; the agent
+  serves plain HTTP there and a TLS handshake against it fails. Nothing
+  broke, because compose sets `http://` and overrides the file, but
+  anyone reading `.env` to understand the system was reading a lie.
+
+- **Version examples name the current release again.** The docs still
+  said 0.6.2 after v0.7.0 went out.
+
+## v0.7.0 — 2026-12-14
+
+- **Inspection fails closed.** open-appsec serves a request it could
+  not inspect in time, and Nginx Proxy Manager's integration keeps that
+  default. A product that exists to refuse attacks should not serve one
+  because its engine was busy, so this refuses.
+  `RPM_WAF_FAIL_MODE=open` restores the old behaviour.
+
+  Know the cost before upgrading: **if the inspection agent dies, the
+  node stops serving entirely** — no refusal, no response, every site
+  on it — and it stays down after the agent returns until you run
+  `docker compose restart rpm-proxy`. `docs/PROTECTION.md` leads with
+  this.
+
+- **The WAF was never inconsistent; it was never finished applying.** A
+  mode change takes roughly half a minute to be enforced. Every probe
+  fired sooner passed, and restarting the proxy made the wait longer
+  rather than shorter. The apply message and the docs now say so, and
+  the agent applies a new policy the moment it lands instead of waiting
+  to notice it — about fifteen seconds off, and deterministic.
+
+- **What makes the engine let something through is written down.** Two
+  cases no setting covers: five failed inspections in twenty seconds,
+  or agent CPU above 85%, put it into fail-open by itself.
+
 ## v0.6.2 — 2026-12-13
 
 - **"Attack" means one thing now.** The map, its tiles and the live
