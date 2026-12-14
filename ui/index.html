@@ -1659,6 +1659,129 @@ pre.out{font-family:var(--mono);font-size:12.5px;white-space:pre-wrap;color:var(
 .tabs .tdot{width:6px;height:6px;border-radius:50%;background:var(--warn);
   display:inline-block;margin-left:6px;vertical-align:middle}
 .tabs button.on{color:var(--accent);border-bottom-color:var(--accent);font-weight:600}
+
+/* ======================================================================
+   PHONE
+   ----------------------------------------------------------------------
+   Everything below is inside a media query and adds nothing at desktop
+   widths. The layout above was built for a window and then let out at
+   the seams; on a 390px screen it produced a header three lines tall
+   whose largest element was a button, tiles a thumb's length each, and
+   a navigation drawer that could not be used at all.
+   ====================================================================== */
+
+/* The drawer opened UNDERNEATH its own backdrop.
+   .nav sits at z-index 60 and .scrim at 150, so every tap meant for a
+   menu item landed on the scrim, which closes the drawer -- the menu
+   appeared to open and then refuse to work. The scrim only exists below
+   900px, so this is a phone-only fault and a phone-only fix. */
+@media (max-width:900px){
+  .nav{z-index:160}
+  .scrim{z-index:150}
+  /* ...and the header belongs under the backdrop with everything else.
+     With a detail drawer open it rose to 60, which is still under the
+     scrim's 150 -- but 60 is above the nav, so pinning both to 40 keeps
+     the header where it belongs in every combination. */
+  .top, body.drawered .top{z-index:40}
+}
+
+@media (max-width:560px){
+  /* ---- header: one line, and the title is the biggest thing on it ---- */
+  .topin{min-height:56px;gap:6px;padding:0 max(12px,env(safe-area-inset-left)) 0 max(12px,env(safe-area-inset-right))}
+
+  /* The eyebrow is a 16em-letterspaced uppercase sentence. On a phone it
+     wrapped to three lines and pushed the title below the fold of its own
+     header. The h1 already names the screen. */
+  .top .eyebrow{display:none}
+  .top h1{font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.2}
+  .top h1 .h1ic{flex:none}
+
+  /* A 36px control is below every touch-target guideline, and this one
+     is the way to every other screen. */
+  .burger{width:44px;height:44px;border-radius:12px;flex:none}
+  .burger svg{width:21px;height:21px}
+  .iconbtn{width:40px;height:40px;flex:none}
+  .iconbtn svg{width:18px;height:18px}
+
+  /* It was the largest thing on the screen and it is the rarest thing to
+     press, and at 42vw it left the title reading "Dashb". One word here.
+     The button is only ever visible in one state -- it is disabled while
+     applying and when there is nothing to apply, and disabled is hidden
+     below -- so the short label cannot contradict what it does. */
+  .top .btn.primary{height:36px;padding:0 14px;font-size:0;flex:none}
+  .top .btn.primary::after{content:"Apply";font-size:13px;font-weight:650;letter-spacing:0}
+  /* The title gets whatever is left, and it is what tells you where you
+     are. Two things were taking that room: an empty <span flex:1> spacer
+     that pushes the controls right -- which a phone header does not need,
+     the controls are already at the end -- and the title block having no
+     grow of its own, so it stayed at its content width and then clipped. */
+  .topin > span:not([class]){display:none}
+  .topin > div:nth-child(2){flex:1 1 auto;min-width:0}
+  /* Nothing to apply is not worth a button at this width. */
+  .top .btn.primary:disabled{display:none}
+
+  /* ---- the attention tiles ---- */
+  /* auto-fit with a 190px floor gives exactly one column at 390px, so six
+     tiles became a page and a half of scrolling to learn that nothing is
+     wrong. Two columns, and the number stays the loudest thing in each. */
+  .grid.g4{grid-template-columns:1fr 1fr;gap:9px}
+  .grid.g4 > .card.st{padding:12px 12px 12px 15px}
+  .grid.g4 .kpi .k{font-size:9.5px;letter-spacing:.1em;line-height:1.25}
+  .grid.g4 .kpi .v{font-size:23px;margin-top:3px}
+  .grid.g4 .kpi .s{font-size:10.5px;margin-top:3px;line-height:1.35}
+  .card.st::before{top:10px;bottom:10px}
+
+  /* ---- the page itself ---- */
+  .content{padding:16px max(12px,env(safe-area-inset-right)) 52px max(12px,env(safe-area-inset-left))}
+  .sec{margin:20px 0 10px}
+
+  /* A row of full-width buttons is most of a phone screen. */
+  .btn{height:38px;padding:0 13px;font-size:13px}
+  .btn.sm{height:32px;font-size:12px}
+
+  /* ---- a host is a card, not a column of label/value pairs ----
+     Below 1100px every cell becomes its own line with a 76px uppercase
+     label, which suits a tablet and ruins a phone: five statuses became
+     five near-empty rows and one host filled the screen twice over. The
+     statuses are the same five facts either way, and they read as a
+     strip of chips in the space one of those rows used to take.
+
+     Line one is who it is and what you can do to it. Everything else
+     wraps underneath, because .mid takes the rest of that line. */
+  .hl .hrow{display:flex;flex-wrap:wrap;align-items:center;gap:9px 6px;
+    grid-template-columns:none !important;padding:13px 13px 12px}
+  .hl .hrow .avawrap{order:1;flex:none;grid-column:auto}
+  /* The name takes the rest of its line and nothing competes for it.
+     Measured: with the actions beside it, it had 104px and wanted 111,
+     so "lab.example.test" arrived as "lab.example.t...". Moving the
+     actions below the chips gives it ~298px instead, which fits a real
+     domain. It shares the line with its checkbox, which is 28px and has
+     no business taking one of its own. */
+  .hl .hrow .mid{order:2;flex:1 0 calc(100% - 36px);min-width:0;grid-column:auto}
+  .hl .hrow .dom{font-size:14px;font-weight:650;white-space:nowrap;
+    overflow:hidden;text-overflow:ellipsis}
+  .hl .hrow .be{font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  /* Actions and the switch follow the chips and sit at the end of
+     whatever line they land on, rather than competing for the first. */
+  .hl .hrow .right{order:5;flex:none;grid-column:auto;grid-row:auto;
+    margin-left:auto;flex-direction:row;align-items:center;gap:7px;
+    border-left:0;padding-left:0}
+  .hl .hrow .ops{display:flex;gap:5px}
+
+  /* Each status: its name small, its state beside it, in a chip that
+     ends where it ends rather than running the width of the screen. */
+  .hl .hrow .hcell{order:4;flex:0 0 auto;width:auto;grid-column:auto;
+    background:var(--sunk);border:1px solid var(--rule);border-radius:999px;
+    padding:3px 10px 3px 9px;font-size:11.5px;gap:5px;align-items:center;
+    white-space:nowrap;overflow:visible;min-height:30px}
+  .hl .hrow .hcell::before{min-width:0;font-size:9px;letter-spacing:.07em;opacity:.8}
+  .hl .hrow .hcell .stat svg{width:14px;height:14px}
+  .hl .hrow .hcell .num{font-size:11.5px}
+
+  /* The filter chips above the list were doing the same thing in reverse:
+     two per line with a lot of air between. */
+  .fltrow{gap:6px}
+}
 </style>
 </head>
 <body><div id="root"></div><script src="/app.js"></script></body>
