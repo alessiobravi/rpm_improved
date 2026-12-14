@@ -245,7 +245,23 @@ while [ "$i" -lt 60 ]; do
     break
   fi
   i=$((i + 1))
-  [ "$i" -eq 60 ] && warn "it has not answered in 60s — 'docker compose logs rpm-core' will say why"
+  if [ "$i" -eq 60 ]; then
+    # Do not call this an installation. It was reported as one once,
+    # with the panel dead and the database refusing the password, and
+    # the only clue was a yellow line above the word "Installed."
+    printf '\n'
+    warn "the panel never answered."
+    printf '  The installation is NOT working. What it says is usually enough:\n\n'
+    printf '      cd %s && docker compose logs rpm-core\n\n' "$WORK"
+    if docker volume ls --format '{{.Name}}' 2>/dev/null | grep -q '^rpm_pgdata$'; then
+      printf '  A database volume from an earlier install is still here.\n'
+      printf '  A new install generates a new password, and the old volume\n'
+      printf '  keeps the old one, so the two cannot agree. Keep the data and\n'
+      printf '  restore its .env, or drop it and start clean:\n\n'
+      printf '      cd %s && docker compose down -v\n\n' "$WORK"
+    fi
+    exit 1
+  fi
   sleep 1
 done
 
