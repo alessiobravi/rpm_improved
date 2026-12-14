@@ -478,11 +478,11 @@ server {
         allow 127.0.0.1;
         allow ::1;
         deny all;
-        proxy_cache_purge rpm_{{ .Cache.Name }} "$scheme$request_method$host$1";
+        proxy_cache_purge rpm_p{{ .Cache.ID }} "$scheme$request_method$host$1";
     }
 {{- end }}
 {{- if .Cache }}
-        proxy_cache                   rpm_{{ .Cache.Name }};
+        proxy_cache                   rpm_p{{ .Cache.ID }};
         proxy_cache_valid             200 {{ .Cache.Valid200S }}s;
         proxy_cache_key               "$scheme$request_method$host$request_uri";
 {{- if .Cache.StaleWhileRevalidate }}

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { CSConsole } from "./CSConsole";
-import { Sec, Section, Pill, Loading, Empty, Field } from "./ui";
+import { Sec, Section, Pill, Loading, Empty, Field, Toggle } from "./ui";
 import { MailRelay } from "./Alerts";
 import { notify, useErrorToast } from "./Toasts";
 import { useDirtyForm, SaveBar } from "./Dirty";
@@ -52,6 +52,11 @@ export function SettingsScreen({ onChanged }: { onChanged: () => void }) {
   const [uploading, setUploading] = useState(false);
   const [failOpen, setFailOpen] = useState("500");
   const [failMode, setFailMode] = useState("closed");
+  const [statusOn, setStatusOn] = useState(false);
+  const [statusTitle, setStatusTitle] = useState("");
+  const [acmeOn, setAcmeOn] = useState(false);
+  const [acmeEmail, setAcmeEmail] = useState("");
+  const [acmeDir, setAcmeDir] = useState("");
   const file = useRef<HTMLInputElement>(null);
 
   const load = async () => {
@@ -63,6 +68,11 @@ export function SettingsScreen({ onChanged }: { onChanged: () => void }) {
       setTrusted(a.trusted_proxies.join("\n"));
       setFailOpen(String(a.waf_fail_open_ms ?? 500));
       setFailMode(a.waf_fail_mode ?? "closed");
+      setStatusOn(a.status_page_enabled ?? false);
+      setStatusTitle(a.status_page_title ?? "");
+      setAcmeOn(a.acme_enabled ?? false);
+      setAcmeEmail(a.acme_email ?? "");
+      setAcmeDir(a.acme_directory ?? "");
       setLoaded(true);
     } catch (e) {
       if (e instanceof Unauthorized) return;
@@ -82,6 +92,11 @@ export function SettingsScreen({ onChanged }: { onChanged: () => void }) {
         geoip_sha256: s?.geoip_sha256 ?? "",
         waf_fail_open_ms: Number(failOpen) || 0,
         waf_fail_mode: failMode,
+        status_page_enabled: statusOn,
+        status_page_title: statusTitle.trim(),
+        acme_enabled: acmeOn,
+        acme_email: acmeEmail.trim(),
+        acme_directory: acmeDir.trim(),
       });
       // Only when it has something to say: an empty pair means the card
       // never loaded or was cleared, and writing nulls here would undo
@@ -118,8 +133,16 @@ export function SettingsScreen({ onChanged }: { onChanged: () => void }) {
 
     <div className="card">
       <p className="note" style={{ marginTop: 0 }}>
-        These addresses bypass country rules and maintenance mode on every host. They do not bypass an
-        access list, which someone set deliberately on one host.
+        These addresses bypass three things on every host: <b>country rules</b>,
+        <b>maintenance mode</b>, and <b>reputation bans</b> — an allowlisted address is
+        never refused by a CrowdSec decision it had no part in, which is what makes a
+        shared blocklist safe to trust.
+        </p>
+        <p className="note">
+        They bypass nothing else. Inspection still runs, an access list still asks for
+        credentials, and rate limits still apply. So this is not a skeleton key: it is
+        the way back in when a rule you just wrote locked you out, and it belongs to
+        the few addresses you administer from.
       </p>
       <textarea className="inp" rows={4} value={allow} onChange={(e) => setAllow(e.target.value)}
         style={{ fontFamily: "var(--mono)", fontSize: 12.5, marginTop: 10 }}
@@ -226,6 +249,42 @@ export function SettingsScreen({ onChanged }: { onChanged: () => void }) {
       <TrialSettings />
     </Section>
 
+    <Section t="Certificates" n="who issues them, and the address they are registered to">
+      <Toggle label="Issue and renew certificates"
+        hint="Off, nothing is requested or renewed and existing certificates still serve until they expire."
+        on={acmeOn} set={setAcmeOn} />
+      {acmeOn && (<>
+        <Field label="Contact address"
+          hint="Optional. The authority registers the account against it and sends expiry warnings there. Left empty you get none from them, and this panel raises its own.">
+          <input className="inp" type="email" value={acmeEmail} placeholder="you@example.com"
+            onChange={(e) => setAcmeEmail(e.target.value)} />
+        </Field>
+        <Field label="Authority"
+          hint="Which ACME service to ask. Empty means Let's Encrypt. Their staging endpoint issues untrusted certificates without counting against the rate limit, which is what you want while testing.">
+          <input className="inp mono" value={acmeDir}
+            placeholder="https://acme-v02.api.letsencrypt.org/directory"
+            onChange={(e) => setAcmeDir(e.target.value)} />
+        </Field>
+      </>)}
+    </Section>
+
+    <Section t="Public status page" n="what visitors can see about uptime">
+      <Toggle label="Publish a status page at /status"
+        hint="Unauthenticated, and empty until you also switch a site's own listing on — turning this on publishes nothing by itself."
+        on={statusOn} set={setStatusOn} />
+      {statusOn && (
+        <Field label="Heading" hint="Shown at the top of the page. Empty means “Service status”.">
+          <input className="inp" value={statusTitle} placeholder="Service status"
+            onChange={(e) => setStatusTitle(e.target.value)} />
+        </Field>
+      )}
+      <p className="hint">
+        It shows a host name, up or down, and a 30-day percentage. Never backends, node
+        names, addresses, or why a check failed: “down”, not “connection refused to
+        10.0.0.4:8080”, which would be an inventory for anyone mapping the estate.
+      </p>
+    </Section>
+
     <Section t="Mail relay" n="where alerts are sent from">
       <MailRelay />
     </Section>
@@ -244,7 +303,8 @@ export function SettingsScreen({ onChanged }: { onChanged: () => void }) {
     </Section>
 
     <SaveBar formKey="settings-page" ownSave={save} busy={busy}
-      values={loaded && locLoaded ? { allow, trusted, loc, failOpen, failMode } : null} />
+      values={loaded && locLoaded ? { allow, trusted, loc, failOpen, failMode,
+        statusOn, statusTitle, acmeOn, acmeEmail, acmeDir } : null} />
 
   </>);
 }

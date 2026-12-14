@@ -40,10 +40,26 @@ func (a *API) certRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/certificates/{id}/attempts", a.certAttempts)
 }
 
+// issuanceOn reports whether certificates may be issued, preferring the
+// panel's setting over the environment it started with. Without this the
+// only way to switch issuance on was a file on the host and a restart.
+func (a *API) issuanceOn(r *http.Request) bool {
+	tid, err := a.Svc.DefaultTenant(r.Context())
+	if err != nil {
+		return a.Certs != nil
+	}
+	set, err := a.Svc.Store.Settings(r.Context(), tid)
+	if err != nil || set.ACMEEnabled == nil {
+		return a.Certs != nil
+	}
+	return *set.ACMEEnabled
+}
+
 func (a *API) requestCert(w http.ResponseWriter, r *http.Request) {
-	if a.Certs == nil {
+	if a.Certs == nil || !a.issuanceOn(r) {
 		fail(w, http.StatusNotImplemented,
-			errors.New("ACME is not configured; set RPM_ACME_EMAIL to enable issuance"))
+			errors.New("certificate issuance is switched off. Turn it on under "+
+				"Settings, where the authority and contact address live too"))
 		return
 	}
 	tid, err := a.tenant(r)

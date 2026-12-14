@@ -32,7 +32,23 @@ func (c *CertService) issuer(ctx context.Context, tenant int64, staging bool, dn
 	if staging {
 		dir = acme.Staging
 	}
-	keyPEM, err := c.Svc.Store.ACMEAccountKey(ctx, tenant, dir, c.Email, acme.NewAccountKey)
+	// The contact comes from the panel when somebody has saved one there,
+	// and from the environment otherwise. It used to come only from the
+	// environment, which meant the one place to set it was a file on the
+	// host and the panel could neither show it nor change it.
+	email := c.Email
+	if set, serr := c.Svc.Store.Settings(ctx, tenant); serr == nil {
+		if set.ACMEEmail != nil && *set.ACMEEmail != "" {
+			email = *set.ACMEEmail
+		}
+		// Not while staging is forced: that argument is the caller
+		// deliberately asking for the test authority.
+		if !staging && set.ACMEDirectory != nil && *set.ACMEDirectory != "" {
+			dir = *set.ACMEDirectory
+		}
+	}
+
+	keyPEM, err := c.Svc.Store.ACMEAccountKey(ctx, tenant, dir, email, acme.NewAccountKey)
 	if err != nil {
 		return nil, err
 	}
@@ -41,7 +57,7 @@ func (c *CertService) issuer(ctx context.Context, tenant int64, staging bool, dn
 		return nil, err
 	}
 	iss := &acme.Issuer{
-		Directory: dir, Email: c.Email, AccountKey: signer,
+		Directory: dir, Email: email, AccountKey: signer,
 		Store: c.Svc.Store, Log: log,
 	}
 	// A DNS provider switches the whole order to DNS-01. Built here rather

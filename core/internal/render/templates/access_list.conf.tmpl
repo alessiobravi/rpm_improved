@@ -1,6 +1,6 @@
     # access list: {{ .Name }}
 {{- if .Auths }}
-    auth_basic "{{ .Name }}";
+    auth_basic $rpm_auth_{{ .ID }};
     auth_basic_user_file /var/lib/rpm/current/auth/{{ .ID }}.htpasswd;
 {{- end }}
 {{- if .Clients }}
@@ -10,6 +10,10 @@
 {{- else if .Auths }}
     # satisfy all: a valid login AND an allowed address are both required
     satisfy all;
+{{- end }}
+{{- range .GlobalAllowlist }}
+    # global allowlist: trusted everywhere, so trusted here
+    allow {{ . }};
 {{- end }}
 {{- range .Clients }}
     {{ .Directive }} {{ .Address }};

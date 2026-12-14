@@ -6,6 +6,7 @@ import { CardList, type Column } from "./CardList";
 import { StatusIcon } from "./StatusIcon";
 import { get, post, put, del, type CacheProfile } from "./api";
 import { useDirtyForm } from "./Dirty";
+import { notify } from "./Toasts";
 import { useAsk } from "./Ask";
 
 /*
@@ -77,8 +78,19 @@ export function CacheScreen({ onChanged }: { onChanged: () => void }) {
       valid_200_s: Number(cur.valid_200_s),
       stale_while_revalidate: cur.stale_while_revalidate,
     };
-    if (cur.id) await put(`/cache-profiles/${cur.id}`, body);
-    else await post("/cache-profiles", body);
+    // Catch it. There was no catch here at all, so a name the
+    // server refuses -- and it refuses anything that is not a
+    // legal nginx zone name -- rejected the promise, nothing
+    // caught it, the drawer stayed open and Save looked broken.
+    // The refusal says exactly what is wrong with the name. It
+    // was simply never shown to anybody.
+    try {
+      if (cur.id) await put(`/cache-profiles/${cur.id}`, body);
+      else await post("/cache-profiles", body);
+    } catch (e) {
+      notify("err", e instanceof Error ? e.message : String(e));
+      return;
+    }
     setEdit(null); load(); onChanged();
   }
 
@@ -147,7 +159,7 @@ export function CacheScreen({ onChanged }: { onChanged: () => void }) {
                 <button className="btn primary" onClick={save}>Save</button>
               </>}>
         <Field label="Name"
-               hint="This becomes an nginx zone name, so it may contain only lowercase letters, digits, underscore and hyphen.">
+               hint="Whatever helps you recognise it in a list. Spaces and capitals are fine.">
           <input className="in mono" value={cur.name} placeholder="static-long"
                  onChange={(e) => setEdit({ ...cur, name: e.target.value })} />
         </Field>

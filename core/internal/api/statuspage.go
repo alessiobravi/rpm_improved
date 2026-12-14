@@ -16,15 +16,38 @@ import (
 //
 // Off unless RPM_STATUS_PAGE is set. A status page that appears the moment
 // the software is installed is a disclosure nobody chose.
+// Registered always, published only when it is switched on.
+//
+// This used to decide at startup from RPM_STATUS_PAGE, which meant the
+// one place to publish a status page was a file on the host and a
+// restart. The routes exist now and answer 404 until somebody turns
+// the page on in the panel -- the same answer an unregistered route
+// gives, so nothing is disclosed by the route existing.
 func (a *API) statusPageRoutes(mux *http.ServeMux) {
-	if !a.StatusPage {
-		return
-	}
 	mux.HandleFunc("GET /status", a.statusPage)
 	mux.HandleFunc("GET /status.json", a.statusJSON)
 }
 
+// published reports whether the status page is switched on, preferring
+// the panel's setting and falling back to the environment for an
+// installation that has never saved one.
+func (a *API) published(r *http.Request) bool {
+	tid, err := a.Svc.DefaultTenant(r.Context())
+	if err != nil {
+		return a.StatusPage
+	}
+	set, err := a.Svc.Store.Settings(r.Context(), tid)
+	if err != nil || set.StatusPageEnabled == nil {
+		return a.StatusPage
+	}
+	return *set.StatusPageEnabled
+}
+
 func (a *API) statusJSON(w http.ResponseWriter, r *http.Request) {
+	if !a.published(r) {
+		http.NotFound(w, r)
+		return
+	}
 	tid, err := a.Svc.DefaultTenant(r.Context())
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err)
@@ -39,6 +62,10 @@ func (a *API) statusJSON(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) statusPage(w http.ResponseWriter, r *http.Request) {
+	if !a.published(r) {
+		http.NotFound(w, r)
+		return
+	}
 	tid, err := a.Svc.DefaultTenant(r.Context())
 	if err != nil {
 		http.Error(w, "unavailable", http.StatusInternalServerError)
@@ -50,7 +77,16 @@ func (a *API) statusPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// The saved heading wins, the environment is the fallback. Without
+	// this the page could be switched on from the panel and still be
+	// titled by whatever was in .env when the process started.
 	title := a.StatusPageTitle
+	if tid, terr := a.Svc.DefaultTenant(r.Context()); terr == nil {
+		if set, serr := a.Svc.Store.Settings(r.Context(), tid); serr == nil &&
+			set.StatusPageTitle != nil && *set.StatusPageTitle != "" {
+			title = *set.StatusPageTitle
+		}
+	}
 	if title == "" {
 		title = "Service status"
 	}

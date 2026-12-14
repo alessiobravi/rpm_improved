@@ -1,6 +1,7 @@
 package render
 
 import (
+	"fmt"
 	"sort"
 
 	"github.com/alessiobravi/rpm_improved/core/internal/model"
@@ -36,6 +37,13 @@ func trafficZones(hosts []model.ProxyHost) (on bool, zones []reqZone) {
 
 // cacheZone is one proxy_cache_path declaration.
 type cacheZone struct {
+	// Zone is what nginx sees. Derived from the profile's id, never from
+	// its name: the name used to BE the zone name, which meant it had to
+	// survive nginx's rules for one, which meant somebody naming a
+	// profile "Static 10 minutes" was told the name was invalid. A
+	// person naming a cache profile should not have to know what an
+	// nginx zone is.
+	Zone     string
 	Name     string
 	Valid200 int
 }
@@ -57,7 +65,11 @@ func cacheZones(hosts []model.ProxyHost) []cacheZone {
 		if h.Cache == nil || h.Cache.Name == "" {
 			continue
 		}
-		seen[h.Cache.Name] = cacheZone{Name: h.Cache.Name, Valid200: h.Cache.Valid200S}
+		seen[h.Cache.Name] = cacheZone{
+			Zone:     fmt.Sprintf("p%d", h.Cache.ID),
+			Name:     h.Cache.Name,
+			Valid200: h.Cache.Valid200S,
+		}
 	}
 	names := make([]string, 0, len(seen))
 	for n := range seen {

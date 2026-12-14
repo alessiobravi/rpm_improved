@@ -134,6 +134,19 @@ http {
         {{ . }} 1;
 {{- end }}
     }
+{{- range .AccessLists }}
+{{- if .Auths }}
+
+    # The allowlist reaches the credential prompt too. auth_basic takes a
+    # variable, and the literal "off" in it disables the prompt, so an
+    # allowlisted address is not asked to log in to a host it is already
+    # trusted on. The realm keeps the list's own name for everybody else.
+    map $rpm_allowlisted $rpm_auth_{{ .ID }} {
+        default "{{ .Name }}";
+        1       "off";
+    }
+{{- end }}
+{{- end }}
 {{- if .TrustedProxies }}
 
     # Only these may state a client's address on its behalf. Anything else is
@@ -220,8 +233,8 @@ http {
 {{- range .CacheZones }}
     # One declaration per ZONE, not per host. Two hosts sharing a profile
     # used to emit this path twice and nginx refused the whole file.
-    proxy_cache_path /var/cache/nginx/rpm/{{ .Name }} levels=1:2
-                     keys_zone=rpm_{{ .Name }}:10m max_size=256m
+    proxy_cache_path /var/cache/nginx/rpm/{{ .Zone }} levels=1:2
+                     keys_zone=rpm_{{ .Zone }}:10m max_size=256m
                      inactive=10m use_temp_path=off;
 {{- end }}
 

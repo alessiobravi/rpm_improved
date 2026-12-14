@@ -545,16 +545,25 @@ func cmdServe() error {
 	go api.Updates.Loop(ctx, 6*time.Hour)
 
 	// Issuance runs in the background and must never block a request path.
-	if cfg.ACMEEnabled {
+	//
+	// The service is built whether or not the environment asked for it,
+	// because the switch lives in the panel now: a service that only
+	// exists when RPM_ACME_ENABLED was set at boot cannot be turned on
+	// later without a restart, which is the thing being fixed. Whether
+	// it may actually issue is checked per request against the setting.
+	{
 		a.Certs = &service.CertService{Svc: svc, Directory: cfg.ACMEDirectory, Email: cfg.ACMEEmail}
 		go a.Certs.RenewLoop(ctx, 15*time.Minute)
 		contact := cfg.ACMEEmail
 		if contact == "" {
 			contact = "(none — the CA will send no expiry warnings; this panel raises its own)"
 		}
-		log.Info("ACME enabled", "directory", cfg.ACMEDirectory, "contact", contact)
-	} else {
-		log.Warn("ACME disabled: set RPM_ACME_ENABLED=true to enable issuance and renewal")
+		if cfg.ACMEEnabled {
+			log.Info("ACME enabled", "directory", cfg.ACMEDirectory, "contact", contact)
+		} else {
+			log.Info("ACME ready but switched off; turn it on under Settings",
+				"directory", cfg.ACMEDirectory)
+		}
 	}
 	// Backends and DNS, on a timer rather than on page load.
 	// Unattended backups. The schedule is in the database; the

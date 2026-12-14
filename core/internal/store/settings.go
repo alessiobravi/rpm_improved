@@ -23,6 +23,15 @@ type TenantSettings struct {
 	// WAFFailMode is what happens when that time runs out: "closed"
 	// refuses the request, "open" serves it. See migration 0077.
 	WAFFailMode string `json:"waf_fail_mode"`
+
+	// Three settings that used to live only in the environment. A nil
+	// pointer means nothing has been saved here, and the value from the
+	// environment still stands. See migration 0078.
+	StatusPageEnabled *bool   `json:"status_page_enabled"`
+	StatusPageTitle   *string `json:"status_page_title"`
+	ACMEEnabled       *bool   `json:"acme_enabled"`
+	ACMEEmail         *string `json:"acme_email"`
+	ACMEDirectory     *string `json:"acme_directory"`
 }
 
 func (s *Store) Settings(ctx context.Context, tenant int64) (*TenantSettings, error) {
@@ -30,10 +39,14 @@ func (s *Store) Settings(ctx context.Context, tenant int64) (*TenantSettings, er
 	err := s.Pool.QueryRow(ctx, `
 		SELECT global_allowlist, trusted_proxies, geoip_database,
 		       to_char(geoip_updated_at,'YYYY-MM-DD HH24:MI:SS'), geoip_sha256,
-		       waf_fail_open_ms, coalesce(waf_fail_mode,'closed')
+		       waf_fail_open_ms, coalesce(waf_fail_mode,'closed'),
+		       status_page_enabled, status_page_title,
+		       acme_enabled, acme_email, acme_directory
 		FROM tenant_setting WHERE tenant_id=$1`, tenant).
 		Scan(&t.GlobalAllowlist, &t.TrustedProxies, &t.GeoIPDatabase, &t.GeoIPUpdatedAt, &t.GeoIPSHA256,
-			&t.WAFFailOpenMS, &t.WAFFailMode)
+			&t.WAFFailOpenMS, &t.WAFFailMode,
+			&t.StatusPageEnabled, &t.StatusPageTitle,
+			&t.ACMEEnabled, &t.ACMEEmail, &t.ACMEDirectory)
 	if err != nil {
 		// A tenant created before this table exists still needs to work.
 		if _, e := s.Pool.Exec(ctx,
@@ -85,16 +98,39 @@ func (s *Store) SaveSettings(ctx context.Context, tenant int64, in TenantSetting
 			`the failure mode must be "closed" (refuse what could not be inspected) `+
 				`or "open" (serve it); got %q`, in.WAFFailMode)
 	}
+	// A certificate authority will reject a malformed address, and it
+	// will do it at issuance time, which is a long way from the form
+	// where the mistake was made.
+	if in.ACMEEmail != nil && *in.ACMEEmail != "" {
+		e := strings.TrimSpace(*in.ACMEEmail)
+		if !strings.Contains(e, "@") || strings.ContainsAny(e, " \t\r\n") ||
+			strings.HasPrefix(e, "@") || strings.HasSuffix(e, "@") {
+			return fmt.Errorf("%q does not look like an email address; the "+
+				"certificate authority registers an account against it", e)
+		}
+		in.ACMEEmail = &e
+	}
+
 	_, err = s.Pool.Exec(ctx, `
 		INSERT INTO tenant_setting (tenant_id, global_allowlist, trusted_proxies,
-		                            waf_fail_open_ms, waf_fail_mode, updated_at)
-		VALUES ($1,$2,$3,$4,$5,now())
+		                            waf_fail_open_ms, waf_fail_mode,
+		                            status_page_enabled, status_page_title,
+		                            acme_enabled, acme_email, acme_directory,
+		                            updated_at)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,now())
 		ON CONFLICT (tenant_id) DO UPDATE SET
 		  global_allowlist=EXCLUDED.global_allowlist,
 		  trusted_proxies=EXCLUDED.trusted_proxies,
 		  waf_fail_open_ms=EXCLUDED.waf_fail_open_ms,
-		  waf_fail_mode=EXCLUDED.waf_fail_mode, updated_at=now()`,
-		tenant, allow, trusted, in.WAFFailOpenMS, mode)
+		  waf_fail_mode=EXCLUDED.waf_fail_mode,
+		  status_page_enabled=EXCLUDED.status_page_enabled,
+		  status_page_title=EXCLUDED.status_page_title,
+		  acme_enabled=EXCLUDED.acme_enabled,
+		  acme_email=EXCLUDED.acme_email,
+		  acme_directory=EXCLUDED.acme_directory, updated_at=now()`,
+		tenant, allow, trusted, in.WAFFailOpenMS, mode,
+		in.StatusPageEnabled, in.StatusPageTitle,
+		in.ACMEEnabled, in.ACMEEmail, in.ACMEDirectory)
 	return err
 }
 

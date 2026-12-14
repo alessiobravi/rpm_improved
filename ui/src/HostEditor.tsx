@@ -274,6 +274,12 @@ export function HostEditor({ id, onClose, onSaved, openTab }: {
           <Toggle label="Enabled" hint="A disabled host is not rendered at all." on={h.enabled} set={(v) => set("enabled", v)} />
           <Toggle label="Websockets" hint="Passes Upgrade and Connection through." on={h.websockets} set={(v) => set("websockets", v)} />
         </fieldset>
+        <fieldset className="fs">
+          <legend>Public status page</legend>
+          <Toggle on={!!h.status_public} set={(v) => set("status_public", v)}
+            label="List this host on the public status page"
+            hint="Off by default. The page shows the host name, whether it is up, and a 30-day percentage — never the backend, the node, or why a check failed." />
+        </fieldset>
       </>)}
 
       {tab === "routes" && (<>
@@ -734,8 +740,10 @@ export function HostEditor({ id, onClose, onSaved, openTab }: {
         </fieldset>
 
         <div className="banner b-info"><span className="ic">i</span>
-          <div>The <b>global allowlist</b> under Settings overrides both of these. It exists because the
-          first thing a new rule blocks is usually the person who wrote it.</div></div>
+          <div>The <b>global allowlist</b> under Settings overrides both of these, and
+          reputation bans with them. It does not override inspection, an access list or
+          a rate limit. It exists because the first thing a new rule blocks is usually
+          the person who wrote it.</div></div>
       </>)}
 
       {tab === "limits" && (<>
@@ -948,12 +956,6 @@ export function HostEditor({ id, onClose, onSaved, openTab }: {
             A request that meets a failing backend is retried on the next one, up to once per
             backend. A <b>backup</b> backend takes traffic only when every primary is unavailable.
           </p>
-        </fieldset>
-        <fieldset className="fs">
-          <legend>Public status page</legend>
-          <Toggle on={!!h.status_public} set={(v) => set("status_public", v)}
-            label="List this host on the public status page"
-            hint="Off by default. The page shows the host name, whether it is up, and a 30-day percentage — never the backend, the node, or why a check failed." />
         </fieldset>
         <fieldset className="fs">
           <legend>Custom configuration</legend>

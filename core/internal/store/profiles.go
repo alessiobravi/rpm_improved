@@ -213,13 +213,17 @@ func (s *Store) SaveCacheProfile(ctx context.Context, tenant, id int64, in Cache
 	if in.Name == "" {
 		return 0, errors.New("a cache profile needs a name")
 	}
-	// The name becomes an nginx zone identifier, so it has to be one.
-	for _, r := range in.Name {
-		if !(r >= 'a' && r <= 'z') && !(r >= '0' && r <= '9') && r != '_' && r != '-' {
-			return 0, fmt.Errorf(
-				"a cache profile name becomes an nginx zone name, so it may contain only "+
-					"lowercase letters, digits, underscore and hyphen; %q does not", in.Name)
-		}
+	// The name used to BE the nginx zone identifier, so it had to survive
+	// nginx's rules for one, and "Static 10 minutes" was refused for
+	// having a space in it. The zone is derived from the profile's id
+	// now, so the name is just a name. Nothing here is interpolated into
+	// configuration, so the only limit left is one that keeps it legible.
+	if len([]rune(in.Name)) > 60 {
+		return 0, errors.New("a cache profile name longer than 60 characters is " +
+			"hard to pick out of a list; shorten it")
+	}
+	if strings.ContainsAny(in.Name, "\n\r\t") {
+		return 0, errors.New("a cache profile name cannot contain line breaks or tabs")
 	}
 	if in.Valid200S < 0 {
 		return 0, errors.New("a cache lifetime cannot be negative")

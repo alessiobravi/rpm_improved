@@ -301,6 +301,11 @@ export type Settings = {
    *  0 keeps whatever the attachment ships with. */
   waf_fail_open_ms: number;
   waf_fail_mode?: string;
+  status_page_enabled?: boolean | null;
+  status_page_title?: string | null;
+  acme_enabled?: boolean | null;
+  acme_email?: string | null;
+  acme_directory?: string | null;
 };
 
 export type GeoIPStatus = {
