@@ -47,6 +47,21 @@ request it let through is the one that mattered.
 > failure for you, set `RPM_WAF_FAIL_MODE=open` — open-appsec's own
 > default — and an agent crash costs inspection instead of uptime.
 
+> **Fail-closed ignores a host's mode.** A host set to detect, which
+> you have told not to block anything, is still refused while
+> inspection cannot complete: the refusal comes from the attachment
+> before any policy is consulted, so the mode never enters into it.
+> Seen on this project's own panel, which sits on a detect profile and
+> collected five 403s during an apply.
+>
+> A panel published through the proxy it configures will therefore
+> interrupt itself every time you apply. The web interface rides this
+> out — a non-JSON 403 or a dead connection on a GET is retried rather
+> than reported — but anything else talking to the API over that proxy,
+> a script or a monitor, should expect a second or two of refusals
+> after each apply.
+
+
 
 `RPM_WAF_FAIL_MODE=open` restores the upstream behaviour. Prefer it if
 an occasional refused request costs you more than an occasional

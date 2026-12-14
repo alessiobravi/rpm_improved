@@ -12,9 +12,62 @@ let onUnauthorized: (() => void) | null = null;
 export function whenSignedOut(fn: () => void) { onUnauthorized = fn; }
 let firing = false;
 
+/** The proxy in front of us is one we reconfigure.
+ *
+ *  Applying a change reloads nginx and the inspection policy, and for a
+ *  second or two in the middle of that the panel's own requests do not
+ *  make it through: the attachment has no verdict to give and, failing
+ *  closed, refuses them. The panel then told you "Failed to fetch"
+ *  three times for something it had started itself.
+ *
+ *  A refusal from in front of the API is easy to tell from one the API
+ *  meant: ours is JSON with an error in it, nginx's is HTML. So a
+ *  non-JSON 403, a gateway status, or fetch throwing outright is read
+ *  as "the road is closed for a moment" and tried again, rather than
+ *  reported as though the request itself was wrong.
+ *
+ *  Only for GETs. Retrying a POST that may already have been applied
+ *  is how one apply becomes two.
+ */
+const RETRY_AFTER_MS = [400, 1200, 2500];
+
+function looksTransient(status: number, contentType: string): boolean {
+  if (status === 502 || status === 503 || status === 504) return true;
+  // A 403 the API wrote is JSON and means it. One from the proxy is not.
+  if (status === 403 && !contentType.includes("json")) return true;
+  return false;
+}
+
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const mutating = !!init?.method && init.method !== "GET";
-  const r = await fetch("/api/v1" + path, {
+  let lastErr: unknown = null;
+
+  for (let attempt = 0; ; attempt++) {
+    const canRetry = !mutating && attempt < RETRY_AFTER_MS.length;
+    try {
+      return await once<T>(path, init, mutating);
+    } catch (e) {
+      if (e instanceof Unauthorized) throw e;
+      const transient = e instanceof Transient;
+      if (!transient || !canRetry) {
+        if (transient && !mutating) {
+          throw new Error("the proxy did not answer — protection may be reloading");
+        }
+        throw e;
+      }
+      lastErr = e;
+      await new Promise((r) => setTimeout(r, RETRY_AFTER_MS[attempt]));
+    }
+  }
+  throw lastErr;
+}
+
+class Transient extends Error {}
+
+async function once<T>(path: string, init: RequestInit | undefined, mutating: boolean): Promise<T> {
+  let r: Response;
+  try {
+    r = await fetch("/api/v1" + path, {
     // Never the HTTP cache, in either direction.
     //
     // The server sends no-store now, which stops NEW answers being
@@ -30,7 +83,11 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
       ...(mutating ? { "X-RPM-CSRF": "1" } : {}),
       ...(init?.headers || {}),
     },
-  });
+    });
+  } catch (e) {
+    // fetch only throws for the connection itself: refused, reset, cut.
+    throw new Transient(String(e));
+  }
   if (r.status === 401) {
     // Once per expiry, not once per request: a screen that refreshes
     // six things at a time would otherwise fire six redirects.
@@ -40,6 +97,8 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
     }
     throw new Unauthorized("not signed in");
   }
+  const ctype = r.headers.get("content-type") || "";
+  if (!r.ok && looksTransient(r.status, ctype)) throw new Transient(String(r.status));
   const body = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error((body as any).error || r.statusText);
   return body as T;
