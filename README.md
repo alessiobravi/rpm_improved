@@ -58,7 +58,7 @@ Options go after `-s --`:
 
 ```bash
 curl -fsSL .../install.sh | sh -s -- --http-port 8080 --https-port 8443
-curl -fsSL .../install.sh | sh -s -- --version 0.7.2
+curl -fsSL .../install.sh | sh -s -- --version 0.7.3
 curl -fsSL .../install.sh | sh -s -- --dir /opt/rpm
 ```
 
@@ -68,8 +68,8 @@ credential in the database.
 
 > That URL is the `main` branch, so it is always the newest *script* —
 > which then installs the newest *release*. Pin both if you want a
-> fixed install: fetch `.../rpm_improved/v0.7.2/install.sh` and pass
-> `--version 0.7.2`.
+> fixed install: fetch `.../rpm_improved/v0.7.3/install.sh` and pass
+> `--version 0.7.3`.
 >
 > It is piped straight into a shell, which runs code from the internet
 > as you. If you would rather look first, that is the same URL in a
@@ -87,7 +87,7 @@ curl -fsSL https://raw.githubusercontent.com/alessiobravi/rpm_improved/main/inst
 It recognises an existing installation, leaves your `.env`, database
 and certificates alone, pulls the newer images and restarts onto them.
 To move to a specific release instead of the newest, add
-`-s -- --version 0.7.2`.
+`-s -- --version 0.7.3`.
 
 Just the images, without fetching the script again:
 

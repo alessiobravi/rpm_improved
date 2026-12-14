@@ -7,6 +7,38 @@ while it is below 1.0: the interface may still change between minor
 versions, and anything that does will be said here plainly rather than
 left for you to find.
 
+## v0.7.3 — 2026-12-14
+
+- **A cache profile is called what you call it.** "Static 10 minutes"
+  was refused, because the profile's name *was* the nginx zone name and
+  had to survive nginx's rules for one. The zone comes from the
+  profile's id now, and the name is just a name.
+
+- **"What was changed" has never worked.** The apply dialog reported
+  "Nothing was recorded since the last apply" every time, because the
+  query behind it failed on every call — `audit_log.object_id` is text
+  and every id it was compared against is bigint — and the caller
+  discarded the error. It reads as a fact about your fleet rather than
+  a fault, which is why it went unnoticed.
+
+- **The global allowlist reaches access lists.** It already bypassed
+  country rules, maintenance mode and reputation bans, and then stopped
+  at the login prompt — so the address you administer from could still
+  be locked out by a list it was never meant to be subject to. What it
+  does and does not override is written where it is read, including
+  reputation bans, which the old copy never mentioned.
+
+- **Certificates and the public status page are settings, not files on
+  the host.** Issuance on or off, the contact address, the authority,
+  whether `/status` is published and its heading. No restart: the
+  routes register always and answer 404 until the page is switched on.
+
+- **Three failures stopped hiding.** A save that the server refused now
+  says why instead of looking like a dead button; a stuck plan query
+  logs rather than reporting an empty list; and the panel's presets read
+  as a list rather than a wall, with what each one gives up as its own
+  column instead of text that appears only once it is switched on.
+
 ## v0.7.2 — 2026-12-14
 
 - **A node that loses its inspector puts itself back.** When the
