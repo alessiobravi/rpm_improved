@@ -38,3 +38,16 @@ git mv .github/workflows-disabled/proxy-image.yml   .github/workflows/
    output, because that digest is a revision's identity.
 5. Only then an end-to-end job, if one can be made to exercise a real attack
    against a real proxy. Anything less does not test what matters here.
+
+## `proxy-image.yml` cannot be switched on as it stands
+
+It builds nginx from source and reads `.nginx.version` and
+`.openappsec.attachment_sha` out of `versions.yaml` with `yq`. Neither
+survives: `proxy/Dockerfile` installs nginx from the Alpine package and
+pins the attachment SHA itself, and `versions.yaml` was rewritten to say
+where each version is decided rather than to carry one.
+
+That drift is how `versions.yaml` came to advertise nginx 1.30.7
+compiled from source while the shipped image ran 1.30.9 from a package.
+Re-enabling this workflow means rewriting it against how the image is
+actually built, not restoring the file it used to read.

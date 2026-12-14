@@ -1,45 +1,56 @@
-# Single source of truth for every upstream pin (ADR-009).
-# Nothing is pinned by hand in a Dockerfile. The upstream-watch workflow
-# edits this file and opens a PR; CI builds from it.
-rpm_version: "0.1.0-dev"
+# What this is: a map of where each upstream version is decided.
+#
+# It is NOT a build input. Nothing in .github/workflows/ reads this file,
+# and no Dockerfile takes a default from it. It said otherwise for a
+# while -- "single source of truth", "nothing is pinned by hand in a
+# Dockerfile", nginx 1.30.7 compiled from source with a sha256 -- and
+# every one of those was false by the time anyone read it. A document
+# that states pins the build does not use is worse than no document:
+# it reads as authoritative and it is wrong.
+#
+# So this now records where to look, and claims a version only where
+# the build genuinely fixes one.
 
-# Everything we ship is built by us from these pinned sources onto a current
-# Alpine base, and redistributed from our own registry (ADR-012). No vendor
-# runtime images.
-alpine: "3.24"
+# ---------------------------------------------------------------- tracked
+# These follow their package feed at BUILD time. The image gets whatever
+# was current when it was built, which is why rpm-proxy:0.7.1 shipped
+# nginx 1.30.9 five days after that release fixed six CVEs. The cost is
+# the other side of it: an installed image only gets a fix when we cut a
+# release, however current the feed is.
+
+alpine:
+  decided_by: "proxy/Dockerfile, appsec/Dockerfile — ARG ALPINE_VERSION=latest"
+  note: "crowdsec/Dockerfile uses alpine:edge"
 
 nginx:
-  # Compiled from source. Dynamic modules are bound to the EXACT nginx version
-  # (src/core/ngx_module.c: module->version != nginx_version -> refuse to start),
-  # so bumping this REQUIRES rebuilding the open-appsec attachment -- which this
-  # build does in the same image, so they can never drift.
-  version: "1.30.7"        # 1.30.4 carried 5 CRITICAL CVEs; fixed in 1.30.6/1.30.7
-  sha256: "2565b5c837050e958f70fb0f73c48e2bca4542ad349fd356f46fb0c72610bc6e"
-  track: "stable"          # stable = even minor (1.30.x), mainline = odd (1.31.x)
+  decided_by: "proxy/Dockerfile — apk add nginx, on the Alpine above"
+  note: >
+    Not compiled from source. The dynamic modules (stream, njs,
+    cache-purge, headers-more, geoip2, brotli) come from the same feed,
+    so they match the nginx ABI without us managing it. The open-appsec
+    attachment IS compiled, in the same image, against that nginx --
+    a module built for another version refuses to load
+    (src/core/ngx_module.c), so they cannot drift.
+  track: "stable — even minor (1.30.x); mainline is odd (1.31.x)"
 
-# ARCHITECTURE CONSTRAINT (verified 2026-11-23):
-# ghcr.io/openappsec/nginx-attachment and ghcr.io/openappsec/agent are published as
-# single-architecture manifests, architecture "amd64". There is no arm64 build.
-# The attachment we compile ourselves could target arm64, but the AGENT it talks to
-# over shared memory cannot. The stack is therefore amd64-only until that changes.
-platforms: ["linux/amd64"]
+rpm_version:
+  decided_by: "the git tag, via release.yml --build-arg RPM_VERSION"
+
+# ------------------------------------------------------------------ pinned
+# These are real, and they live in the Dockerfile that uses them. Change
+# them there; this only says where.
 
 openappsec:
-  # agent and attachment must move together
-  agent_tag: "1.1.36"
-  # github.com/openappsec/attachment publishes NO tags -- only dated "*-Dev"
-  # branches and main. An exact commit SHA is the only honest pin.
-  attachment_sha: "4c88f6389e301fd1958b0448f0e0ce01888a20c5"   # main @ 2026-08-20, "Aug 18 2026 dev (#74)"
-  # The AGENT is compiled by us too (ADR-012) -- no package of it exists.
-  agent_sha: "634f840534e07952b1a449079a0d1b2e885c6aec"        # main @ 2026-09-01
-  # Reference images only -- we diff our build against them, we never ship them.
-  reference_attachment_image: "ghcr.io/openappsec/nginx-attachment:1.1.36"
-  reference_agent_image: "ghcr.io/openappsec/agent:1.1.36"
+  attachment_sha:
+    value: "4c88f6389e301fd1958b0448f0e0ce01888a20c5"
+    decided_by: "proxy/Dockerfile — ARG ATTACHMENT_SHA"
+    why: "the repository publishes no tags, only dated *-Dev branches and main"
+  agent_sha:
+    value: "634f840534e07952b1a449079a0d1b2e885c6aec"
+    decided_by: "appsec/Dockerfile — ARG OPENAPPSEC_SHA"
 
-crowdsec:
-  lapi: "1.8.2"
-  firewall_bouncer: "0.0.31"
-
-postgres: "18.7"
-go: "alpine"        # Go comes from the pinned Alpine base, so it patches with it
-node: "22"
+# ARCHITECTURE CONSTRAINT (verified 2026-11-23)
+# ghcr.io/openappsec/agent is published as a single-architecture manifest,
+# amd64. The attachment we compile could target arm64; the agent it talks
+# to over shared memory cannot. The stack is amd64-only until that changes.
+platforms: ["linux/amd64"]
