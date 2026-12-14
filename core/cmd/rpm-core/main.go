@@ -403,6 +403,12 @@ func cmdServe() error {
 	if xerr := s.EnsurePanelException(ctx, tid); xerr != nil {
 		slog.Warn("could not add the exception for the panel's own API", "err", xerr)
 	}
+	// And the paths this product serves on every host: certificate
+	// renewal and the health probe. Both break quietly when inspected,
+	// and neither carries anything worth inspecting.
+	if xerr := s.EnsureRPMExceptions(ctx, tid); xerr != nil {
+		slog.Warn("could not add the exceptions for RPM's own paths", "err", xerr)
+	}
 	svc := configured(s, cfg)
 	svc.Log = log
 

@@ -1049,6 +1049,67 @@ func (s *Store) EnsureProfiles(ctx context.Context, tenantID int64) error {
 	return nil
 }
 
+// EnsureRPMExceptions exempts the paths this product serves itself.
+//
+// Two of them run on EVERY host, not just the one carrying the panel,
+// and a WAF that refuses either breaks something the operator will
+// struggle to connect back to protection:
+//
+//   /.well-known/acme-challenge/  — how a certificate is issued and
+//     renewed. Blocked, issuance fails with a validation error from
+//     the CA, renewals stop silently, and certificates expire ninety
+//     days later with nothing in the logs that names the WAF.
+//
+//   /__rpm/probe — how a node reports that it is alive. Blocked, the
+//     fleet shows the node down while it is serving perfectly well.
+//
+// Neither carries user input. The challenge path is answered by the
+// control plane with a token the CA chose, and the probe returns a
+// fixed response, so inspecting them buys nothing and costs the two
+// failures above. Both are left as real, named, deletable exceptions
+// rather than silent holes in the renderer, so anyone can see them on
+// the Exceptions screen and remove them.
+//
+// Fleet-wide on purpose: proxy_host_id stays NULL, which renders with
+// no hostName condition. Created once; deleting one keeps it deleted.
+func (s *Store) EnsureRPMExceptions(ctx context.Context, tenantID int64) error {
+	type ex struct{ name, url, comment string }
+	for _, e := range []ex{
+		{
+			"RPM Improved — certificate renewal",
+			"/.well-known/acme-challenge/",
+			"How a certificate is issued and renewed. The CA fetches a token " +
+				"over plain HTTP on every host with a certificate. Inspected and " +
+				"refused, issuance fails and renewals stop without saying why, " +
+				"and the certificate expires some weeks later. The path carries " +
+				"no input of yours: the token is the CA's and the answer is this " +
+				"installation's. Safe to delete if you issue certificates another way.",
+		},
+		{
+			"RPM Improved — node health probe",
+			"/__rpm/probe",
+			"How a node answers that it is alive. Refused, the fleet reports " +
+				"the node down while it is serving every site normally. The " +
+				"response is fixed and carries no input. Safe to delete if you " +
+				"probe your nodes some other way.",
+		},
+	} {
+		if _, err := s.Pool.Exec(ctx, `
+			INSERT INTO waf_exception
+			  (tenant_id, proxy_host_id, name, action, url, comment, created_by)
+			SELECT $1, NULL, $2, 'accept', $3, $4, 'rpm-core'
+			WHERE NOT EXISTS (
+			      SELECT 1 FROM waf_exception e
+			       WHERE e.tenant_id = $1
+			         AND e.proxy_host_id IS NULL
+			         AND e.url = $3)`,
+			tenantID, e.name, e.url, e.comment); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // EnsurePanelException exempts the panel's own API from inspection.
 //
 // Publishing the panel through its own proxy is the documented way to
