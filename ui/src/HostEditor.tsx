@@ -4,6 +4,7 @@ import { useDirty, useSaver } from "./Dirty";
 import { useAsk } from "./Ask";
 import { Drawer, Field, Toggle, Seg, Pill, Sec } from "./ui";
 import { countryName, flag, CountryPicker } from "./countries";
+import { CardList } from "./CardList";
 import { get, post, put, del, emptyHost, type HostDetail, type Cert, type AccessList, type Profile, type Node, type Placement, type WAFPreset, type CacheProfile, type ClientCA } from "./api";
 import { useErrorToast } from "./Toasts";
 import { Picker } from "./Picker";
@@ -628,40 +629,29 @@ export function HostEditor({ id, onClose, onSaved, openTab }: {
               Each preset exempts only the specific paths or parameters that misfire — and says
               what it gives up, because every exemption is a hole however small.
             </p>
-          {presets.map((p) => {
-            const on = h.waf_presets.includes(p.key);
-            const open = openPreset === p.key;
-            return (
-              <div key={p.key} className="tog" style={{ alignItems: "flex-start" }}>
-                <div style={{ minWidth: 0, flex: 1 }}>
-                  <div className="tl">{p.name}</div>
-                  <div className="th">{p.description}</div>
-                  {on && (
-                    <div className="th" style={{ color: "var(--warn)", marginTop: 5 }}>
-                      <b>Gives up:</b> {p.tradeoff}
-                    </div>
-                  )}
-                  <button type="button" className="btn sm ghost" style={{ marginTop: 6, padding: "3px 8px" }}
-                    onClick={() => setOpenPreset(open ? null : p.key)}>
-                    {open ? "hide" : `show the ${p.exceptions.length} exemptions`}
-                  </button>
-                  {open && (
-                    <ul style={{ margin: "7px 0 0", paddingLeft: 17, fontSize: 11.8, color: "var(--muted)" }}>
-                      {p.exceptions.map((e, i) => (
-                        <li key={i} style={{ marginBottom: 3 }}>
-                          <span className="mono">{e.url || e.param_name || e.protection}</span> — {e.why}
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-                <input className="sw" type="checkbox" checked={on}
-                  onChange={(e) => set("waf_presets", e.target.checked
-                    ? [...h.waf_presets, p.key]
-                    : h.waf_presets.filter((k) => k !== p.key))} />
-              </div>
-            );
-          })}
+          <CardList<WAFPreset & { id: number }>
+            rows={presets.map((p, i) => ({ ...p, id: i }))}
+            empty={<p className="hint">No presets are shipped in this build.</p>}
+            tone={(p) => (h.waf_presets.includes(p.key) ? "warn" : null)}
+            avatar={(p) => p.name}
+            title={(p) => p.name}
+            subtitle={(p) => p.description}
+            columns={[
+              { label: "Rules", width: "70px",
+                help: "How many exemptions this preset carries. Each is narrow on purpose.",
+                cell: (p) => <span className="mono dim">{p.exceptions.length}</span> },
+              { label: "Gives up", width: "minmax(180px,1fr)",
+                help: "What switching it on stops inspecting. Every exemption is a hole, however small.",
+                cell: (p) => <span className="sub">{p.tradeoff}</span> },
+            ]}
+            right={(p) => (
+              <input className="sw" type="checkbox"
+                checked={h.waf_presets.includes(p.key)}
+                aria-label={`Switch on the ${p.name} preset`}
+                onChange={(e) => set("waf_presets", e.target.checked
+                  ? [...h.waf_presets, p.key]
+                  : h.waf_presets.filter((k) => k !== p.key))} />
+            )} />
           </details>
         </fieldset>
 
