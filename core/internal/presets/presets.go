@@ -40,13 +40,20 @@ var All = []Preset{
 		Name: "RPM Improved",
 		Description: "This panel, published through the proxy it configures. Its own API " +
 			"carries long opaque tokens, JSON bodies and paths full of slashes and dots.",
-		Tradeoff: "Exempts the panel's API on the host you apply it to, and nothing else. " +
+		Tradeoff: "Exempts this product's own routes on the host you apply it to, and " +
+			"nothing else. " +
 			"Without it a sensitive profile refuses the control plane, which is how an " +
 			"administrator locks themselves out of the thing they would use to fix it. " +
 			"Apply it only to the host that actually serves this panel.",
 		Exceptions: []Exception{
 			{URL: "/api/v1/", Why: "session tokens and JSON bodies read as injection"},
 			{URL: "/api/page/", Why: "the refusal page and its assets are served from here"},
+			{URL: "/unblock", Why: "the way out for someone blocked by mistake. Whoever " +
+				"reaches it has already been refused once, so inspecting it is how a " +
+				"false positive becomes permanent"},
+			{URL: "/status", Why: "the public status page, which people look at " +
+				"precisely when something is wrong"},
+			{URL: "/status.json", Why: "the same page for anything that polls it"},
 		},
 	},
 	{

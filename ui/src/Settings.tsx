@@ -132,7 +132,7 @@ export function SettingsScreen({ onChanged }: { onChanged: () => void }) {
     </div>
     </Section>
 
-    <Section t="Inspection window" n="how long a verdict may take">
+    <Section t="WAF failsafe mode and inspection window" n="how long a verdict may take, and what happens when it does not arrive">
 
     <div className="card">
       <p className="note" style={{ marginTop: 0 }}>
