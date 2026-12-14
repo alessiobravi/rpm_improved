@@ -7,6 +7,35 @@ while it is below 1.0: the interface may still change between minor
 versions, and anything that does will be said here plainly rather than
 left for you to find.
 
+## v0.7.4 — 2026-12-14
+
+A phone layout, instead of a window layout let out at the seams. Every
+change is inside a media query; the desktop measures identically before
+and after.
+
+- **The menu did not work on a phone.** `.nav` sits at z-index 60 and
+  `.scrim` at 150, so the drawer opened *underneath* its own backdrop
+  and every tap meant for a menu item landed on the scrim, which closes
+  it. A bug, not a complaint about style.
+
+- **The header was three lines tall.** The eyebrow — an uppercase
+  sentence at .16em tracking — wrapped to three lines and pushed the
+  title below the fold of its own header. About 110px, now 56.
+
+- **The title read "Dashb".** An empty flex spacer was taking the free
+  space and the title block had no grow of its own.
+
+- **A proxy host was a column of label/value pairs**, five statuses as
+  five near-empty rows, one host filling the screen twice over. The same
+  five facts read as a strip of chips: 600px down to 191.
+
+- **The apply button** was the largest thing on screen and is the rarest
+  thing to press. It reads "Apply" on a phone, and keeps its amber
+  pulse. **The burger** was 36px, below every touch-target guideline,
+  and it is the way to every other screen; it is 44 now. **The tiles**
+  came one per row, so six of them were a page and a half of scrolling
+  to learn that nothing is wrong; two columns now.
+
 ## v0.7.3 — 2026-12-14
 
 - **A cache profile is called what you call it.** "Static 10 minutes"
