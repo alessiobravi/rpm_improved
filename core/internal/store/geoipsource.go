@@ -154,25 +154,34 @@ func (s *Store) SaveGeoIPFrom(ctx context.Context, tenant int64, name string, bo
 }
 
 // GeoIPProvider says where the country database should come from:
-// the operator's own MaxMind account, or the copy CrowdSec already
-// maintains on this host.
+// DB-IP's free edition, the operator's own MaxMind account, or the copy
+// CrowdSec already maintains on this host.
+//
+// The fallback is DB-IP, which is what a fresh installation gets. The
+// alternative was MaxMind, and it meant country rules and the attack
+// map did nothing until somebody had completed a stranger's signup
+// form -- a security feature switched off by default in all but name.
+//
+// Installations that already chose a provider keep it: migration 0082
+// writes the existing choice explicitly, so this fallback only ever
+// answers for a tenant that has never expressed one.
 func (s *Store) GeoIPProvider(ctx context.Context, tenant int64) (string, error) {
 	var p string
 	if err := s.Pool.QueryRow(ctx,
 		`SELECT provider FROM geoip_source WHERE tenant_id=$1`, tenant).Scan(&p); err != nil {
-		return "maxmind", nil
+		return "dbip", nil
 	}
 	if p == "" {
-		return "maxmind", nil
+		return "dbip", nil
 	}
 	return p, nil
 }
 
 func (s *Store) GeoIPSetProvider(ctx context.Context, tenant int64, provider string) error {
 	switch provider {
-	case "maxmind", "crowdsec":
+	case "maxmind", "crowdsec", "dbip":
 	default:
-		return fmt.Errorf("provider must be maxmind or crowdsec")
+		return fmt.Errorf("provider must be dbip, maxmind or crowdsec")
 	}
 	_, err := s.Pool.Exec(ctx, `
 		INSERT INTO geoip_source (tenant_id, provider) VALUES ($1,$2)

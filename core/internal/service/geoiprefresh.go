@@ -40,10 +40,23 @@ func (s *Service) RefreshGeoIP(ctx context.Context, tenant int64) (err error) {
 			body, "crowdsec")
 	}
 
+	// DB-IP's free country database: no account, no key, MaxMind's own
+	// format. The default on a fresh install, so country rules and the
+	// attack map work out of the box rather than after a signup.
+	if prov, perr := s.Store.GeoIPProvider(ctx, tenant); perr == nil && prov == "dbip" {
+		body, name, derr := dbipGeoIP(ctx)
+		if derr != nil {
+			return derr
+		}
+		return s.Store.SaveGeoIPFrom(ctx, tenant,
+			fmt.Sprintf("%s from DB-IP, free edition", name), body, "dbip")
+	}
+
 	edition, _, key, cerr := s.Store.GeoIPCredential(ctx, tenant)
 	if cerr != nil || strings.TrimSpace(key) == "" {
 		return fmt.Errorf("no MaxMind licence key is configured, and this " +
-			"installation is not set to use the copy CrowdSec keeps")
+			"installation is set to use MaxMind rather than DB-IP's free " +
+			"database or the copy CrowdSec keeps")
 	}
 	if edition == "" {
 		edition = "GeoLite2-Country"

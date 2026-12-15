@@ -13,18 +13,30 @@ type Loaded = {
 };
 type Providers = {
   current: string;
+  default?: string;
+  options?: { id: string; name: string; available: boolean; detail: string }[];
   crowdsec: { available: boolean; name?: string; bytes?: number; built_on?: string;
     age_days?: number; stale: boolean; detail: string };
-  attribution: string; note: string;
+  attribution: string | Record<string, string>; note: string;
 };
 
 const ORIGIN: Record<string, string> = {
+  dbip: "DB-IP's free edition",
   maxmind: "your MaxMind account",
   crowdsec: "the copy CrowdSec keeps",
   upload: "a file uploaded here",
 };
 
 const mb = (n?: number) => (n ? `${(n / 1048576).toFixed(1)} MB` : "");
+
+/** Older builds sent one attribution string; newer ones send a credit
+ *  per source, because the required wording differs by licence. */
+function attribution(p: Providers, loaded?: string): string {
+  const a = p.attribution;
+  if (typeof a === "string") return a;
+  const which = loaded && a[loaded] ? loaded : p.current;
+  return a[which] || Object.values(a).join(" ");
+}
 
 /** The country database: what is loaded, where the next one comes
  *  from, and what a given address resolves to.
@@ -98,12 +110,22 @@ export function GeoIPScreen({ onChanged }: { onChanged: () => void }) {
 
     <Sec t="Where to get it" />
     <div className="card geocard geocard-rows">
+      <Source id="dbip" name="DB-IP free edition"
+        detail="No account or key needed · about 8 MB"
+        current={p.current} loaded={db?.origin} busy={busy} working={working}
+        onFetch={fetchFrom} />
       <Source id="maxmind" name="Your own MaxMind account"
         detail="Licence key under Settings"
         current={p.current} loaded={db?.origin} busy={busy} working={working}
         onFetch={fetchFrom} />
+      {/* When this source cannot be used, say WHY. The reason was
+          already in the API answer and the screen replaced it with a
+          size and a name, so an operator saw a dead row with no way
+          to find out what was wrong with it. */}
       <Source id="crowdsec" name="The copy CrowdSec already keeps"
-        detail={`${p.crowdsec.name || "GeoLite2"} · ${mb(p.crowdsec.bytes)}`}
+        detail={p.crowdsec.available
+          ? `${p.crowdsec.name || "GeoLite2"} · ${mb(p.crowdsec.bytes)}`
+          : p.crowdsec.detail}
         warn={p.crowdsec.stale ? `its data is ${p.crowdsec.age_days} days old` : undefined}
         disabled={!p.crowdsec.available}
         current={p.current} loaded={db?.origin} busy={busy} working={working}
@@ -160,7 +182,11 @@ export function GeoIPScreen({ onChanged }: { onChanged: () => void }) {
     )}
 
 
-    <p className="note">{p.attribution}</p>
+    {/* The credit the licence requires, for whichever database is
+        actually loaded. DB-IP's free edition is CC BY 4.0, where
+        attribution is a condition rather than a courtesy: shipping
+        the data without it puts the operator in breach. */}
+    <p className="note">{attribution(p, db?.origin)}</p>
   </>);
 }
 

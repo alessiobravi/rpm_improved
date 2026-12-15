@@ -205,12 +205,42 @@ func (a *API) geoipProviders(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"current":  current,
 		"crowdsec": cs,
-		"attribution": "This product includes GeoLite2 data created by MaxMind, " +
-			"available from https://www.maxmind.com.",
-		"note": "Neither option redistributes anything: both read a database " +
-			"fetched on this host by software you run. CrowdSec's copy is the " +
-			"City edition, which carries the country fields but is several times " +
-			"larger — and that weight travels to every proxy in every bundle.",
+		"default":  "dbip",
+		"options": []map[string]any{{
+			"id":        "dbip",
+			"name":      "DB-IP free (default)",
+			"available": true,
+			"detail": "No account and no key. A country database in MaxMind's " +
+				"own format, published monthly under CC BY 4.0, about 8MB.",
+		}, {
+			"id":        "maxmind",
+			"name":      "MaxMind GeoLite2",
+			"available": true,
+			"detail": "Needs a free MaxMind account and a licence key, and the " +
+				"licence agreement is between you and MaxMind.",
+		}, {
+			"id":        "crowdsec",
+			"name":      "The copy CrowdSec keeps",
+			"available": cs.Available,
+			"detail":    cs.Detail,
+		}},
+		// CC BY 4.0 requires crediting DB-IP. This is a licence
+		// condition rather than a courtesy: shipping the data without
+		// the credit would put the operator in breach, so the panel
+		// states it wherever the source is shown.
+		"attribution": map[string]string{
+			"dbip": "IP geolocation by DB-IP (https://db-ip.com), " +
+				"licensed under CC BY 4.0.",
+			"maxmind": "This product includes GeoLite2 data created by MaxMind, " +
+				"available from https://www.maxmind.com.",
+		},
+		"note": "No option redistributes anything: each reads a database " +
+			"fetched on this host by software you run. DB-IP needs no account, " +
+			"which is why it is the default — geolocation that waits on a " +
+			"signup form is geolocation that is switched off. CrowdSec's copy " +
+			"is the City edition, which carries the country fields but is " +
+			"several times larger, and that weight travels to every proxy in " +
+			"every bundle.",
 	})
 }
 
