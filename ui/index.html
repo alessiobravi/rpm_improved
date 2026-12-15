@@ -1479,6 +1479,10 @@ h1{font-family:var(--display);font-size:clamp(18px,2.5vw,23px);font-weight:700;l
 .btn.primary:not(.pulse):hover:not(:disabled){background:var(--ok);border-color:var(--ok)}
 .btn.block{width:100%;justify-content:center;display:flex}
 .btn:disabled{opacity:.55;cursor:progress}
+/* The feed in use and the loaded database disagree. Not an error --
+   it is the ordinary state between choosing a feed and fetching from
+   it -- so it warns rather than alarms. */
+.geomismatch{margin-top:6px;color:var(--warn);font-weight:560}
 /* The feed this installation actually uses, in green.
    It is disabled because there is nothing to do to it, but the
    generic disabled style dims to 55% and shows a progress cursor --

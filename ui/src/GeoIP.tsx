@@ -173,6 +173,19 @@ export function GeoIPScreen({ onChanged }: { onChanged: () => void }) {
             {stale ? "stale" : "current"}
           </span>
         </div>
+        {/* Choosing a feed does not download from it, so between
+            the two acts the feed in use and the database actually
+            answering queries disagree. That gap was invisible: the
+            list named one source, this panel named another, and
+            nothing said which was in force or what closes it. Say
+            both, and name the button that does. */}
+        {p && db.origin && p.current !== db.origin && (
+          <div className="sub geomismatch">
+            This is the database answering queries now. The feed in use is{" "}
+            <b>{ORIGIN[p.current] || p.current}</b> — press <b>Fetch</b> on that
+            row to replace this copy with one from it.
+          </div>
+        )}
         <div className="facts">
           <div><span className="k">built</span><b className="v">{db.build_date || "unknown"}</b><span className="sub">{g.age_days != null ? `${g.age_days} days old` : ""}</span></div>
           <div><span className="k">fetched</span><b className="v">{(db.uploaded_at || "").slice(0, 10)}</b><span className="sub">{(db.uploaded_at || "").slice(11, 16)}</span></div>
@@ -219,7 +232,7 @@ function Source({ id, name, detail, warn, disabled, current, loaded, busy, worki
       <div style={{ minWidth: 0 }}>
         <div className="tl">{name}{" "}
           {isLoaded && <span className="sbadge ok">loaded</span>}
-          {isNext && !isLoaded && <span className="sbadge info">selected</span>}
+          {isNext && !isLoaded && <span className="sbadge info">selected · fetch to load it</span>}
           {warn && <span className="sbadge warn">{warn}</span>}
           {disabled && <span className="sbadge mute">not available here</span>}
         </div>

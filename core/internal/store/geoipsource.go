@@ -101,10 +101,19 @@ func (s *Store) GeoIPRefreshResult(ctx context.Context, tenant int64, ok bool, m
 
 // GeoIPDueForRefresh lists tenants whose database is older than their
 // chosen interval and who have asked for it to be kept current.
+//
+// A licence key is required only by the feed that needs one. The test
+// used to be unconditional, so an installation on DB-IP or on the copy
+// CrowdSec keeps -- neither of which has a key, or wants one -- was
+// never due, and automatic refresh silently did nothing. The operator
+// switched it on, saw no error, and the database quietly aged.
+//
+// That matters more now that the keyless feed is the default.
 func (s *Store) GeoIPDueForRefresh(ctx context.Context) ([]int64, error) {
 	rows, err := s.Pool.Query(ctx, `
 		SELECT tenant_id FROM geoip_source
-		WHERE auto_refresh AND licence_key <> ''
+		WHERE auto_refresh
+		  AND (provider <> 'maxmind' OR licence_key <> '')
 		  AND (last_try_at IS NULL OR last_try_at < now() - make_interval(hours => every_hours))`)
 	if err != nil {
 		return nil, err

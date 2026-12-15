@@ -42,17 +42,20 @@ const dbipAttribution = "IP geolocation by DB-IP (https://db-ip.com), " +
 // month the new file may not be up yet -- and a refresh that fails on
 // the 1st would leave the installation with no country data at all
 // rather than with data that is a few weeks old.
+// dbipName is the file DB-IP publishes for a given month.
+func dbipName(m time.Time) string {
+	return "dbip-country-lite-" + m.Format("2006-01") + ".mmdb"
+}
+
 func dbipGeoIP(ctx context.Context) (body []byte, name string, err error) {
 	now := time.Now().UTC()
 	months := []time.Time{now, now.AddDate(0, -1, 0)}
 
 	var lastErr error
 	for _, m := range months {
-		stamp := m.Format("2006-01")
-		fn := "dbip-country-lite-" + stamp + ".mmdb.gz"
-		b, ferr := dbipFetch(ctx, "https://download.db-ip.com/free/"+fn)
+		b, ferr := dbipFetch(ctx, "https://download.db-ip.com/free/"+dbipName(m)+".gz")
 		if ferr == nil {
-			return b, "dbip-country-lite-" + stamp + ".mmdb", nil
+			return b, dbipName(m), nil
 		}
 		lastErr = ferr
 	}

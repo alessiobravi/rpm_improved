@@ -60,6 +60,18 @@ func (s *Service) RefreshGeoIPFrom(ctx context.Context, tenant int64, provider s
 	// format. The default on a fresh install, so country rules and the
 	// attack map work out of the box rather than after a signup.
 	if provider == "dbip" {
+		// DB-IP publishes one file per month, on the 1st, and never
+		// touches it again -- last-modified on this month's copy is
+		// 06:48 on the 1st. So once the current month's file is the one
+		// already stored, a scheduled refresh has nothing to collect,
+		// and downloading it again would be 8 MB a week to arrive at a
+		// byte-identical result.
+		if cur, cerr := s.Store.GeoIPInfo(ctx, tenant); cerr == nil && cur != nil {
+			if cur.Filename == dbipName(time.Now().UTC()) {
+				s.Store.GeoIPRefreshResult(ctx, tenant, true, "")
+				return nil
+			}
+		}
 		body, name, derr := dbipGeoIP(ctx)
 		if derr != nil {
 			return derr
