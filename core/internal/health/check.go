@@ -169,3 +169,24 @@ func CheckDNS(ctx context.Context, resolver *net.Resolver, domain string, expect
 	}
 	return res
 }
+
+// Unreachable reports whether a failure says more about where this code
+// stands than about the backend.
+//
+// The checker runs in the control plane, which is on the control and
+// management networks and not on the edge network where a proxied
+// backend usually lives. A name it cannot resolve, or an address it has
+// no route to, is one it was never in a position to judge -- the proxy
+// reaches it perfectly and serves the site.
+//
+// Deliberately narrow. A refused connection and a timeout are NOT here:
+// those mean something answered for the address and declined, or
+// nothing answered in time, and both are real conditions a visitor
+// would meet too.
+func Unreachable(detail string) bool {
+	switch detail {
+	case "that hostname does not resolve", "no route to that address":
+		return true
+	}
+	return false
+}

@@ -152,6 +152,11 @@ func (s *Service) Nodes(ctx context.Context, tenant int64) ([]NodeStatus, error)
 				// Cache outcomes and latency ride in the same map under
 				// their own key prefixes.
 				_ = s.Store.RecordPerf(cctx, tid, n.ID, st.Requests)
+				// And what the backends actually did, which is the one
+				// signal measured from where a visitor stands.
+				if err := s.Store.RecordObservedHealth(cctx, tid, n.ID, st.Requests); err != nil {
+					s.logf("health: recording what %s observed failed: %v", n.Name, err)
+				}
 			}
 			// What this proxy is costing, kept rather than only shown.
 			// "CPU is at 60%" is not something anyone can act on without

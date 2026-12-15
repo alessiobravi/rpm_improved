@@ -57,6 +57,41 @@ function count(r) {
 
         var rt = parseFloat(r.variables.request_time);
         if (rt >= 0) { d.incr("~l|" + host + "|" + bucketFor(rt * 1000), 1, 0); }
+
+        /*
+         * What the BACKEND did, as this proxy experienced it.
+         *
+         * The control plane probes backends from its own container, which
+         * sits on a different network, so it has been answering "can I
+         * reach this?" and reporting it as "is this site up?". For a
+         * backend only the proxy can see, that is permanently "down" while
+         * the site serves perfectly -- and that answer reaches the public
+         * status page.
+         *
+         * This is the other signal, and the honest one: not a synthetic
+         * probe from somewhere a visitor never stands, but what actually
+         * happened to real requests on the path they really took.
+         *
+         * upstream_addr is empty when nginx never reached a backend at all
+         * -- refused, unresolvable, no peer left in the pool. That is a
+         * failure of the backend's availability. A 5xx FROM the backend is
+         * also a failure. A 4xx is not: the backend answered, and it
+         * answered about the request rather than about itself.
+         *
+         * Requests nginx handled alone -- a redirect, a refusal from the
+         * WAF, a cache hit -- never touched a backend and are counted
+         * nowhere here, which is why this cannot be derived from the status
+         * code on its own.
+         */
+        var ua = r.variables.upstream_addr;
+        if (ua) {
+            var us = parseInt(r.variables.upstream_status, 10);
+            d.incr("~u|" + host + "|" + (us >= 500 ? "fail" : "ok"), 1, 0);
+        } else if (r.variables.upstream_time !== undefined &&
+                   r.variables.upstream_time !== "") {
+            // It tried to reach one and never got there.
+            d.incr("~u|" + host + "|fail", 1, 0);
+        }
     } catch (e) {
         // Counting must never affect serving, so this is swallowed -- but
         // ONCE, loudly. A silent catch here is how the first version left

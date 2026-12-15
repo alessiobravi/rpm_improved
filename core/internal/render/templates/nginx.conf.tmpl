@@ -181,6 +181,11 @@ http {
 
     # $request_id is the correlation key the debug console keys on. It is also
     # returned to the client, so a support ticket can be traced to one request.
+    # upstream_status and upstream_addr say what the BACKEND answered, as
+    # distinct from what the visitor got. Without them a 502 here could be
+    # the backend failing, the proxy failing to reach it, or the WAF
+    # refusing: three faults with three different fixes, recorded
+    # identically. upstream_addr is empty when no backend was ever reached.
     log_format rpm_json escape=json '{'
         '"time":"$time_iso8601",'
         '"request_id":"$request_id",'
@@ -192,6 +197,8 @@ http {
         '"bytes":$body_bytes_sent,'
         '"request_time":$request_time,'
         '"upstream_time":"$upstream_response_time",'
+        '"upstream_status":"$upstream_status",'
+        '"upstream_addr":"$upstream_addr",'
         '"cache":"$upstream_cache_status",'
         '"c":"$rpm_count",'
         '"user_agent":"$http_user_agent"'

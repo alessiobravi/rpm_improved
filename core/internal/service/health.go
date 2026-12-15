@@ -62,12 +62,18 @@ var techClient = &http.Client{
 }
 
 func (s *Service) checkAll(ctx context.Context) {
+	// Said rather than swallowed. Returning here stops health checking
+	// for the whole installation, and the only symptom is a thinner
+	// history -- which reads as a quiet period rather than a broken
+	// checker, so nobody goes looking.
 	tid, err := s.tenantID(ctx)
 	if err != nil {
+		s.logf("health: no tenant, so nothing was checked: %v", err)
 		return
 	}
 	hosts, err := s.Store.LoadHosts(ctx, tid)
 	if err != nil {
+		s.logf("health: could not load hosts, so nothing was checked: %v", err)
 		return
 	}
 	expected, _ := s.Store.PublicAddresses(ctx, tid)
@@ -113,6 +119,20 @@ func (s *Service) checkAll(ctx context.Context) {
 			if firstOK != nil {
 				if err := s.Store.SaveBackendHealth(ctx, h.ID, *firstOK); err != nil {
 					s.logf("health: storing the backend result for host %d failed: %v", h.ID, err)
+				}
+				// A backend this process cannot even resolve is one it is
+				// in no position to judge. The checker runs in the control
+				// plane, which is not on the edge network where a proxied
+				// backend usually lives, so "I cannot see it" is a fact
+				// about where this code stands and not about the site.
+				//
+				// Recording it as down produced an outage that stayed open
+				// for eighteen hours while the site served 200 throughout,
+				// and that number reaches the public status page.
+				if !firstOK.OK && health.Unreachable(firstOK.Detail) {
+					s.logf("health: %s cannot be checked from the control plane (%s); "+
+						"not recording it as down", h.Domains[0], firstOK.Detail)
+					return
 				}
 				// The same result, folded into history. Logged rather than
 				// returned: a health pass that fails because its

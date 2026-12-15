@@ -72,6 +72,10 @@ type UptimeDay struct {
 	// 100% uptime, and showing it as one would quietly invent availability.
 	Percent *float64 `json:"percent"`
 	AvgMS   *int64   `json:"avg_ms"`
+	// Where the number came from: "observed" is what real requests did,
+	// "probed" is what a check from the control plane managed. A figure
+	// on a public status page should be able to say which it is.
+	Source string `json:"source,omitempty"`
 }
 
 type Outage struct {
@@ -91,7 +95,8 @@ func (s *Store) Uptime(ctx context.Context, tenant int64, hostID *int64, days in
 	rows, err := s.Pool.Query(ctx, `
 		SELECT to_char(d.day,'YYYY-MM-DD'),
 		       COALESCE(sum(u.samples),0), COALESCE(sum(u.failures),0),
-		       COALESCE(sum(u.total_ms),0)
+		       COALESCE(sum(u.total_ms),0),
+		       COALESCE(sum(u.passive_samples),0), COALESCE(sum(u.passive_failures),0)
 		FROM generate_series(current_date - ($3::int - 1), current_date, '1 day') AS d(day)
 		LEFT JOIN host_uptime_daily u ON u.day=d.day AND u.tenant_id=$1
 		     AND ($2::bigint IS NULL OR u.proxy_host_id=$2)
@@ -103,11 +108,30 @@ func (s *Store) Uptime(ctx context.Context, tenant int64, hostID *int64, days in
 	out := []UptimeDay{}
 	for rows.Next() {
 		var u UptimeDay
-		var totalMS int64
-		if err := rows.Scan(&u.Day, &u.Samples, &u.Failures, &totalMS); err != nil {
+		var totalMS, pSamples, pFailures int64
+		if err := rows.Scan(&u.Day, &u.Samples, &u.Failures, &totalMS,
+			&pSamples, &pFailures); err != nil {
 			return nil, err
 		}
-		if u.Samples > 0 {
+		// Real requests win over probes, wherever there were any.
+		//
+		// A probe answers "could the control plane connect just then",
+		// from a container on networks a proxied backend usually is not
+		// on. The passive count is what happened to actual traffic on
+		// the path a visitor actually took, so where both exist there is
+		// no contest: one of them is evidence and the other is an
+		// inference from somewhere nobody stands.
+		//
+		// Probes still carry a quiet site, where there is no traffic to
+		// learn from, and that is the only reason they remain.
+		switch {
+		case pSamples > 0:
+			u.Samples, u.Failures = int(pSamples), int(pFailures)
+			u.Source = "observed"
+			p := float64(pSamples-pFailures) * 100 / float64(pSamples)
+			u.Percent = &p
+		case u.Samples > 0:
+			u.Source = "probed"
 			p := float64(u.Samples-u.Failures) * 100 / float64(u.Samples)
 			u.Percent = &p
 			a := totalMS / int64(u.Samples)
