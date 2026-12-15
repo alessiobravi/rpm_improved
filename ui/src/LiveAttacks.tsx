@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { IP } from "./AddressCard";
 import { get, type WAFEvent, type Host } from "./api";
 import { useAutoReload, AutoReloadToggle } from "./AutoReload";
 import { EventDetail } from "./Exceptions";
@@ -350,7 +351,7 @@ export function LiveAttacks({ initialHost }: { initialHost?: string }) {
                 {f.country && (
                   <span className="flagico" title={countryName(f.country)}>
                     {flag(f.country)}</span>
-                )}{f.source_ip}</span>
+                )}<IP value={f.source_ip} /></span>
               <span className="tl-host">{f.host}</span>
               <span className="tl-uri mono" title={f.uri}>{f.uri}</span>
             </div>))}

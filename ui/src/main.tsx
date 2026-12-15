@@ -1,4 +1,5 @@
 import { StrictMode, useCallback, useEffect, useRef, useState } from "react";
+import { AddressDrawer } from "./AddressCard";
 import { createRoot } from "react-dom/client";
 import { Lockup } from "./brand";
 import { AuthScreen, ChangePassword, type AuthState } from "./auth";
@@ -792,6 +793,9 @@ function Shell({ onSignedOut }: { onSignedOut: () => void }) {
           onEdit={() => { const id = viewing; setViewing(null); setEditing(id); }} />)}
 
       <Toasts items={toasts} onGone={(id) => setToasts((xs) => xs.filter((x) => x.id !== id))} />
+      {/* One drawer for the whole panel: any address anywhere raises
+          it, so no screen has to thread a prop down to reach it. */}
+      <AddressDrawer />
 
       {preview && plan && (
         <ApplyPreview plan={plan} busy={applying}

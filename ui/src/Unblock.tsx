@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { IP } from "./AddressCard";
 import { WhyBanned } from "./WhyBanned";
 import { DataTable, Pill, Empty, Loading, Seg, type Col } from "./ui";
 import { get, post } from "./api";
@@ -49,7 +50,7 @@ export function Unblock() {
   const cols: Col<UnblockReq>[] = [
     { key: "ip", head: "address", width: "190px",
       cell: (u) => (<>
-        <div className="pri mono">{u.ip}</div>
+        <div className="pri"><IP value={u.ip} /></div>
         <div className="sec">
           {new Date(u.created_at).toLocaleString()}{" "}
           <button className="lnk" onClick={(e) => { e.stopPropagation(); setWhy(u.ip); }}>

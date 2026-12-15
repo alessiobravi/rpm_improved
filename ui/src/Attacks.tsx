@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { IP } from "./AddressCard";
 import { flag, countryName } from "./countries";
 import { useAutoReload, AutoReloadToggle } from "./AutoReload";
 import { DataTable, Pill, Sec, Empty, Loading, type Col , ScrollBox} from "./ui";
@@ -200,7 +201,7 @@ export function Attacks({ hosts, onChanged, initialQuery }: {
     // country we never serve?" to be answered by copying it somewhere
     // else. The map knew; the list, for the same events, did not.
     { key: "src", head: "from", width: "168px", cell: (e) => (<>
-        <div className="mono">{e.source_ip}</div>
+        <div><IP value={e.source_ip} /></div>
         {e.country && (
           <div className="sec geoline" title={countryName(e.country)}>
             <span className="flagico">{flag(e.country)}</span>

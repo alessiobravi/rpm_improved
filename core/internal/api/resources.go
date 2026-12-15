@@ -74,6 +74,7 @@ func (a *API) resourceRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/protection", a.listProtection)
 	mux.HandleFunc("GET /api/v1/health-checks", a.listHealth)
 	mux.HandleFunc("GET /api/v1/events", a.listEvents)
+	mux.HandleFunc("GET /api/v1/address", a.addressReport)
 	mux.HandleFunc("POST /api/v1/siem/test", a.siemTest)
 	mux.HandleFunc("GET /api/v1/events/daily", a.listDaily)
 }

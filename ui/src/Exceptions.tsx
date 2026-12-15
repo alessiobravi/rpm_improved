@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { IP } from "./AddressCard";
 import { flag, countryName } from "./countries";
 import { Action, RowOps } from "./Actions";
 import { useNewAction } from "./NewAction";
@@ -275,7 +276,7 @@ export function EventDetail({ event, hosts, onClose, onChanged }: {
       {row("when", <span className="mono">{event.at}</span>)}
       {row("incident", <span className="mono">{event.event_id || "—"}</span>)}
       {row("host", event.host || "—")}
-      {row("from", <span className="mono">{event.source_ip}</span>)}
+      {row("from", <IP value={event.source_ip} />)}
       {event.country && row("country", (
         <span><span className="flagico">{flag(event.country)}</span>
           {countryName(event.country)}{" "}

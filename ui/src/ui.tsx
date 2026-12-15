@@ -96,8 +96,8 @@ export function Drawer({ title, onClose, footer, children, fit }: {
   return (
     <>
       <div className="dscrim" onClick={onClose} />
-      <aside className="drawer" role="dialog" aria-modal="true" aria-label={title}
-        style={grip.style}>
+      <aside className={`drawer${fit ? " fit" : ""}`} role="dialog" aria-modal="true"
+        aria-label={title} style={grip.style}>
         <header className="dhead">
           <h3>{title}</h3>
           <MoveGrip {...grip} />

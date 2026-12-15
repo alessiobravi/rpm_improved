@@ -1479,6 +1479,18 @@ h1{font-family:var(--display);font-size:clamp(18px,2.5vw,23px);font-weight:700;l
 .btn.primary:not(.pulse):hover:not(:disabled){background:var(--ok);border-color:var(--ok)}
 .btn.block{width:100%;justify-content:center;display:flex}
 .btn:disabled{opacity:.55;cursor:progress}
+/* An address you can press. It keeps the mono face so columns still
+   line up, and carries a dotted underline: an address that opens a
+   panel but looks like plain text is a feature nobody finds. */
+.ipbtn{background:none;border:0;padding:0;font:inherit;color:inherit;cursor:pointer;
+  border-bottom:1px dotted color-mix(in srgb,currentColor 45%,transparent);
+  text-align:left}
+.ipbtn:hover{color:var(--accent);border-bottom-color:var(--accent)}
+.ipbtn:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:3px}
+.whoisraw{margin:8px 0 0;padding:10px;background:var(--raise);border-radius:8px;
+  font-size:11.5px;line-height:1.45;max-height:340px;overflow:auto;white-space:pre-wrap;
+  word-break:break-word}
+.selectable{user-select:all}
 /* A flag is an emoji: it inherits the mono stack in some rows and
    renders as two boxed letters. Give it a text stack and a little
    room so it sits level with the name beside it. */
@@ -1647,7 +1659,13 @@ pre.out{font-family:var(--mono);font-size:12.5px;white-space:pre-wrap;color:var(
   background:var(--paper);border:1px solid var(--rule);border-radius:16px;
   box-shadow:0 30px 90px rgba(0,0,0,.45);overflow:hidden;
   animation:pop .18s cubic-bezier(.2,.8,.3,1)}
-.drawer.fit{height:auto;max-height:min(84vh,900px)}
+/* height:auto cannot shrink a box anchored to BOTH top and bottom --
+   the two offsets win and it stretches -- so fit releases the bottom
+   edge. It sits a little below the header rather than centred,
+   because centring an auto-height fixed box needs a transform, and
+   the drag handle already uses transform to move the window. */
+.drawer.fit{height:auto;bottom:auto;max-height:min(84vh,900px);
+  top:calc(var(--toph) + 5vh)}
 .drawer.fit .dbody{flex:0 1 auto}
 @keyframes pop{from{opacity:0;transform:translateY(10px) scale(.985)}}
 @media (max-width:760px){
