@@ -7,6 +7,42 @@ while it is below 1.0: the interface may still change between minor
 versions, and anything that does will be said here plainly rather than
 left for you to find.
 
+## v0.7.8 — 2026-12-15
+
+- **Geolocation works without a signup form.** DB-IP's free country
+  database is now the default on a fresh install: no account, no key,
+  MaxMind's own MMDB format, CC BY 4.0. Country rules, the attack map
+  and every per-country view previously did nothing until somebody had
+  completed a stranger's signup — a security feature switched off by
+  default in all but name.
+
+  Checked against the real file, not assumed: `DBIP-Country-Lite`, with
+  `country.iso_code` at the path the rendered config already reads, and
+  8.0 MB against GeoLite2-City's 60.5 MB — weight that travels to every
+  proxy in every bundle. Proven end to end: fetched, applied, and nginx
+  started with it.
+
+  **Existing installations keep the feed they chose.** Migration 0082
+  writes every current choice down explicitly, so the new default only
+  ever answers for a tenant created from here on.
+
+- **Fetch and Use are separate buttons, per feed.** Fetch pulls a copy
+  from that feed and shows what it holds; Use names the feed every later
+  refresh reads from. They were one button, so the only way to see what
+  a feed held was to adopt it first — and the only way back was to adopt
+  the old one again and download it a second time. The feed in use is
+  marked in green.
+
+- **A source that cannot be used now says why.** The CrowdSec row showed
+  a name and a size while the API was already sending the actual reason
+  and the screen discarded it. On a default install the reason is
+  specific: CrowdSec only downloads a GeoIP database once the
+  `geoip-enrich` parser is installed.
+
+- **The refresh audit line names the feed.** It read "downloaded from
+  MaxMind" whatever the source actually was, so the trail disagreed with
+  the database it described.
+
 ## v0.7.7 — 2026-12-15
 
 - **Uptime is measured from where a visitor stands.** The health checker
