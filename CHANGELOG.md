@@ -7,6 +7,42 @@ while it is below 1.0: the interface may still change between minor
 versions, and anything that does will be said here plainly rather than
 left for you to find.
 
+## v0.7.7 — 2026-12-15
+
+- **Uptime is measured from where a visitor stands.** The health checker
+  runs in the control plane, which is not on the network a proxied
+  backend usually lives on — so for any such backend it answered
+  permanently "down" while the proxy reached it perfectly and the site
+  served 200. On this lab: 554 checks, 554 failures, an outage open for
+  eighteen hours, the site up throughout. **That number reaches the
+  public status page.**
+
+  The proxy now counts what each request's backend actually did, and
+  where both signals exist the real one wins. Each figure says which it
+  is. Same host, side by side:
+
+  ```
+  2026-12-14    0.00%   198 samples, 198 failures   source=probed
+  2026-12-15  100.00%     8 samples,   0 failures   source=observed
+  ```
+
+- **A probe no longer judges what it cannot see.** A name the checker
+  cannot resolve is a fact about where the checker stands: recorded as
+  unknown, opening no outage and reaching no status page. Narrow on
+  purpose — a refused connection and a timeout are still failures,
+  because a visitor would meet those too.
+
+- **A SIEM can act.** `POST /api/v1/sources/ban` and `/allow`, behind a
+  `ban` scope that can do nothing else — the same token answers 403 on
+  `/hosts`, `/settings` and `/apply`. Decisions are attributed to the
+  token's name and expire. `integrations/wazuh/rpm-ban.sh` wires it to
+  Wazuh's active response. See [docs/SIEM.md](docs/SIEM.md).
+
+- **The access log says what the backend did.** `upstream_status` and
+  `upstream_addr`: without them a 502 could be the backend failing, the
+  proxy failing to reach it, or the WAF refusing — three faults with
+  three fixes, recorded identically.
+
 ## v0.7.6 — 2026-12-15
 
 - **SIEM and XDR forwarding.** A copy of every attack, and optionally
