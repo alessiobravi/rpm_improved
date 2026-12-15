@@ -22,7 +22,7 @@ func (s *Service) RefreshGeoIP(ctx context.Context, tenant int64) error {
 	if err != nil {
 		prov = "dbip"
 	}
-	return s.RefreshGeoIPFrom(ctx, tenant, prov)
+	return s.RefreshGeoIPFrom(ctx, tenant, prov, false)
 }
 
 // RefreshGeoIPFrom downloads from ONE named feed, whether or not it is
@@ -34,7 +34,13 @@ func (s *Service) RefreshGeoIP(ctx context.Context, tenant int64) error {
 // installation over to it. Tying the two together meant the only way
 // to see what a feed held was to adopt it first, and the only way back
 // was to adopt the old one again and re-download.
-func (s *Service) RefreshGeoIPFrom(ctx context.Context, tenant int64, provider string) (err error) {
+// force is the operator pressing Fetch on a row: download whatever is
+// there, now. Without it -- adopting a feed, or the weekly schedule --
+// a copy from the same feed that is less than a day old is reused
+// rather than fetched again. MaxMind rate-limits downloads per licence
+// key, and switching feeds back and forth to compare them should not
+// spend that budget on a file already on disk.
+func (s *Service) RefreshGeoIPFrom(ctx context.Context, tenant int64, provider string, force bool) (err error) {
 	defer func() {
 		msg := ""
 		if err != nil {
@@ -42,6 +48,19 @@ func (s *Service) RefreshGeoIPFrom(ctx context.Context, tenant int64, provider s
 		}
 		s.Store.GeoIPRefreshResult(ctx, tenant, err == nil, msg)
 	}()
+
+	// Already holding a recent copy from this very feed.
+	if !force {
+		fresh, ferr := s.Store.GeoIPFreshFrom(ctx, tenant, provider, 24*time.Hour)
+		if ferr != nil {
+			// Said, not swallowed: a broken check here would quietly
+			// become "download every time", which is what it exists
+			// to prevent and would show up only as a rate limit.
+			s.logf("geoip: checking whether the stored copy is recent failed: %v", ferr)
+		} else if fresh {
+			return nil
+		}
+	}
 
 	// The copy CrowdSec already keeps, when that is what was chosen.
 	// Nothing is downloaded and no credential is needed: the file is
@@ -66,10 +85,11 @@ func (s *Service) RefreshGeoIPFrom(ctx context.Context, tenant int64, provider s
 		// already stored, a scheduled refresh has nothing to collect,
 		// and downloading it again would be 8 MB a week to arrive at a
 		// byte-identical result.
-		if cur, cerr := s.Store.GeoIPInfo(ctx, tenant); cerr == nil && cur != nil {
-			if cur.Filename == dbipName(time.Now().UTC()) {
-				s.Store.GeoIPRefreshResult(ctx, tenant, true, "")
-				return nil
+		if !force {
+			if cur, cerr := s.Store.GeoIPInfo(ctx, tenant); cerr == nil && cur != nil {
+				if cur.Filename == dbipName(time.Now().UTC()) {
+					return nil
+				}
 			}
 		}
 		body, name, derr := dbipGeoIP(ctx)

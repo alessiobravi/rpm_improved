@@ -3,7 +3,10 @@ package store
 import (
 	"context"
 	"errors"
+	"time"
+
 	"fmt"
+	"github.com/jackc/pgx/v5"
 	"net"
 	"strings"
 )
@@ -331,4 +334,30 @@ func (s *Store) DeleteGeoIP(ctx context.Context, tenant int64) error {
 		UPDATE tenant_setting SET geoip_database='', geoip_sha256='', geoip_updated_at=NULL
 		WHERE tenant_id=$1`, tenant)
 	return err
+}
+
+// GeoIPFreshFrom reports whether the stored database came from this
+// feed and was fetched within the given window.
+//
+// Asked in SQL because the age is a fact the database already holds,
+// while the Go-side value is a formatted string rather than a time.
+//
+// The error is returned rather than folded into the bool. Swallowing
+// it made a broken query indistinguishable from "not fresh", so the
+// guard silently did nothing and every adoption downloaded again --
+// which is the whole thing this exists to avoid.
+func (s *Store) GeoIPFreshFrom(ctx context.Context, tenant int64, provider string, within time.Duration) (bool, error) {
+	var ok bool
+	// The interval is built in Go. Passing seconds as a parameter to
+	// make_interval left the driver to infer a type for it, and the
+	// inference failed rather than defaulting.
+	err := s.Pool.QueryRow(ctx, `
+		SELECT coalesce(origin,'') = $2
+		   AND uploaded_at > now() - $3::interval
+		  FROM geoip_database WHERE tenant_id = $1`,
+		tenant, provider, fmt.Sprintf("%d seconds", int64(within.Seconds()))).Scan(&ok)
+	if err == ErrNotFound || errors.Is(err, pgx.ErrNoRows) {
+		return false, nil // nothing stored yet: not an error, just not fresh
+	}
+	return ok, err
 }

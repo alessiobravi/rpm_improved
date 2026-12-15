@@ -20,6 +20,13 @@ type Providers = {
   attribution: string | Record<string, string>; note: string;
 };
 
+/** What the apply message calls each feed. */
+const PROVIDER_NAME: Record<string, string> = {
+  dbip: "DB-IP's free edition",
+  maxmind: "your MaxMind account",
+  crowdsec: "the copy CrowdSec keeps",
+};
+
 const ORIGIN: Record<string, string> = {
   dbip: "DB-IP's free edition",
   maxmind: "your MaxMind account",
@@ -54,6 +61,9 @@ export function GeoIPScreen({ onChanged }: { onChanged: () => void }) {
   const [p, setP] = useState<Providers | null>(null);
   const [busy, setBusy] = useState(false);
   const [working, setWorking] = useState<string | null>(null);
+  // Which part of "use this feed" is happening, so a slow switch says
+  // what it is doing rather than sitting on one word for half a minute.
+  const [stage, setStage] = useState<string | null>(null);
   const [result, setResult] = useState<any | null>(null);
   const file = useRef<HTMLInputElement | null>(null);
 
@@ -70,7 +80,7 @@ export function GeoIPScreen({ onChanged }: { onChanged: () => void }) {
   const fetchFrom = async (provider: string) => {
     setWorking(provider); setResult(null);
     try {
-      await post("/geoip/refresh", { provider });
+      await post("/geoip/refresh", { provider, force: true });
       setResult({ ok: true, from: provider });
       notify("ok", "Fetched. Apply to send it to the proxies.");
       load(); onChanged();
@@ -80,19 +90,40 @@ export function GeoIPScreen({ onChanged }: { onChanged: () => void }) {
     } finally { setWorking(null); }
   };
 
-  // Name the feed every later refresh and every scheduled update
-  // reads from. Nothing is downloaded here, so the row still
-  // describes whichever copy is actually loaded.
+  // Use means IN FORCE, not merely chosen.
+  //
+  // It used to set the feed and stop, which left the installation
+  // still answering from the old database with nothing to say so --
+  // naming a feed and then serving a different one's data is a
+  // distinction nobody asked for. So it does the whole thing: name the
+  // feed, fetch from it, and push it to the proxies.
+  //
+  // Fetch stays the narrow act, for pulling a copy to look at without
+  // handing the installation over to it.
   const useFeed = async (provider: string) => {
     setWorking(provider); setResult(null);
+    setStage("switching");
     try {
       await put("/geoip/provider", { provider });
-      notify("ok", "This installation now uses this feed. Fetch to load a copy.");
+      setStage("fetching");
+      // No force: a copy from this feed under a day old is reused, so
+      // comparing feeds does not spend MaxMind's download budget.
+      await post("/geoip/refresh", { provider });
+      load(); onChanged();
+      // Stored is not yet in force: the proxies are serving the old
+      // database until the bundle reaches them.
+      setStage("applying");
+      const res = await post<{ skipped?: boolean }>("/apply",
+        { message: `GeoIP database from ${PROVIDER_NAME[provider] || provider}` });
+      setResult({ ok: true, from: provider });
+      notify("ok", res?.skipped
+        ? "In use and loaded. The proxies already had this database."
+        : "In use, loaded, and live on the proxies.");
       load(); onChanged();
     } catch (e: any) {
       setResult({ ok: false, error: e.message });
-      load();
-    } finally { setWorking(null); }
+      load(); onChanged();
+    } finally { setWorking(null); setStage(null); }
   };
 
 
@@ -126,11 +157,11 @@ export function GeoIPScreen({ onChanged }: { onChanged: () => void }) {
       <Source id="dbip" name="DB-IP free edition"
         detail="No account or key needed · about 8 MB"
         current={p.current} loaded={db?.origin} busy={busy} working={working}
-        onFetch={fetchFrom} onUse={useFeed} />
+        stage={stage} onFetch={fetchFrom} onUse={useFeed} />
       <Source id="maxmind" name="Your own MaxMind account"
         detail="Licence key under Settings"
         current={p.current} loaded={db?.origin} busy={busy} working={working}
-        onFetch={fetchFrom} onUse={useFeed} />
+        stage={stage} onFetch={fetchFrom} onUse={useFeed} />
       {/* When this source cannot be used, say WHY. The reason was
           already in the API answer and the screen replaced it with a
           size and a name, so an operator saw a dead row with no way
@@ -142,7 +173,7 @@ export function GeoIPScreen({ onChanged }: { onChanged: () => void }) {
         warn={p.crowdsec.stale ? `its data is ${p.crowdsec.age_days} days old` : undefined}
         disabled={!p.crowdsec.available}
         current={p.current} loaded={db?.origin} busy={busy} working={working}
-        onFetch={fetchFrom} onUse={useFeed} />
+        stage={stage} onFetch={fetchFrom} onUse={useFeed} />
       <div className="tog srcrow">
         <div style={{ minWidth: 0 }}>
           <div className="tl">A file you upload{" "}
@@ -216,9 +247,10 @@ export function GeoIPScreen({ onChanged }: { onChanged: () => void }) {
   </>);
 }
 
-function Source({ id, name, detail, warn, disabled, current, loaded, busy, working, onFetch, onUse }: {
+function Source({ id, name, detail, warn, disabled, current, loaded, busy, working, stage, onFetch, onUse }: {
   id: string; name: string; detail: string; warn?: string; disabled?: boolean;
   current: string; loaded?: string; busy: boolean; working: string | null;
+  stage?: string | null;
   onFetch: (id: string) => void; onUse: (id: string) => void;
 }) {
   // Two different facts, and the screen used to show only one of
@@ -252,7 +284,7 @@ function Source({ id, name, detail, warn, disabled, current, loaded, busy, worki
           disabled={busy || disabled || !!working}
           onClick={() => onFetch(id)}
           title={`Download a copy from ${name} now, without changing which feed this installation uses`}>
-          {mine ? "Fetching…" : "Fetch"}
+          {mine && !stage ? "Fetching…" : "Fetch"}
         </button>
         <button className={`btn sm${isNext ? " inuse" : " primary"}`}
           disabled={busy || disabled || !!working || isNext}
@@ -260,7 +292,10 @@ function Source({ id, name, detail, warn, disabled, current, loaded, busy, worki
           title={isNext
             ? `This installation already uses ${name}`
             : `Make ${name} the feed this installation uses from now on`}>
-          {isNext ? "In use" : "Use"}
+          {mine && stage === "switching" ? "Switching…"
+            : mine && stage === "fetching" ? "Fetching…"
+            : mine && stage === "applying" ? "Applying…"
+            : isNext ? "In use" : "Use"}
         </button>
       </div>
     </div>

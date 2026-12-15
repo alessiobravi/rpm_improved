@@ -188,6 +188,9 @@ func (a *API) geoipRefresh(w http.ResponseWriter, r *http.Request) {
 	// installation over to it. Unnamed means the one in use.
 	var in struct {
 		Provider string `json:"provider"`
+		// Force is the operator pressing Fetch. Adopting a feed, and
+		// the weekly schedule, reuse a copy under a day old instead.
+		Force bool `json:"force"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&in)
 	prov := strings.TrimSpace(in.Provider)
@@ -200,7 +203,7 @@ func (a *API) geoipRefresh(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, errors.New("provider must be dbip, maxmind or crowdsec"))
 		return
 	}
-	if rerr := a.Svc.RefreshGeoIPFrom(r.Context(), tid, prov); rerr != nil {
+	if rerr := a.Svc.RefreshGeoIPFrom(r.Context(), tid, prov, in.Force); rerr != nil {
 		fail(w, http.StatusBadGateway, rerr)
 		return
 	}
