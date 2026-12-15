@@ -30,7 +30,7 @@ name: Publish a release
 # The subtitle is set per release and approved before the tag is
 # pushed. Change it when you cut the next one, or drop it back to the
 # bare "Release <tag>" if that release does not need one.
-run-name: "Release ${{ github.ref_name }} — GeoIP feeds: DB-IP default, fetch and use"
+run-name: "Release ${{ github.ref_name }} — geolocation out of the box, WHOIS on click"
 
 on:
   push:

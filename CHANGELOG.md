@@ -7,7 +7,7 @@ while it is below 1.0: the interface may still change between minor
 versions, and anything that does will be said here plainly rather than
 left for you to find.
 
-## v0.7.8 — 2026-12-15
+## v0.7.8 — 2026-12-16
 
 - **Geolocation works without a signup form.** DB-IP's free country
   database is now the default on a fresh install: no account, no key,
@@ -42,6 +42,42 @@ left for you to find.
 - **The refresh audit line names the feed.** It read "downloaded from
   MaxMind" whatever the source actually was, so the trail disagreed with
   the database it described.
+
+- **Click any attacking address to find out who it is.** Every source
+  address — attacks list, live feed, attack details, unblock queue — now
+  opens a panel with what this installation has seen from it beside what
+  the registry says: owner, netblock, AS, and the address to report
+  abuse to. It speaks WHOIS on port 43 rather than calling a lookup
+  service, because such a service would see every address you
+  investigate, which is your incident history. Answers are cached for a
+  week, since the servers rate-limit hard and registration data moves on
+  the order of years.
+
+- **Every attack says which country it came from.** Flag and name in the
+  lists, not only on the map, resolved when the row is served so it
+  answers for events already recorded.
+
+- **Use means in force, not merely chosen.** It set the feed and
+  stopped, leaving the installation answering from the old database with
+  nothing on screen to say so. One click now names the feed, fetches
+  from it and applies it. Fetch stays the narrow act. A copy under a day
+  old is reused rather than fetched again, so comparing feeds does not
+  spend MaxMind's per-key download budget.
+
+- **Automatic refresh never ran for a feed without a licence key.** The
+  scheduler required one whatever the feed, so DB-IP and CrowdSec were
+  never due: auto-refresh was switched on, reported no error, and did
+  nothing while the database aged. It also now defaults to on for new
+  installations, which it could not sensibly do while every feed needed
+  somebody's licence key.
+
+- **A dialog that asks one question no longer fills the window.**
+  `Drawer` had accepted a `fit` prop since it was written and never put
+  it on the element, so seven dialogs ignored it.
+
+- **A log line took a query parameter unescaped.** Found by CodeQL and
+  fixed rather than accepted: a query string can carry newlines, and
+  these logs are evidence that gets forwarded to a SIEM.
 
 ## v0.7.7 — 2026-12-15
 
