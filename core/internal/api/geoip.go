@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/alessiobravi/rpm_improved/core/internal/geoip"
@@ -183,11 +184,30 @@ func (a *API) geoipRefresh(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
-	if rerr := a.Svc.RefreshGeoIP(r.Context(), tid); rerr != nil {
+	// A feed may be named, to pull a copy from it without handing the
+	// installation over to it. Unnamed means the one in use.
+	var in struct {
+		Provider string `json:"provider"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&in)
+	prov := strings.TrimSpace(in.Provider)
+	if prov == "" {
+		prov, _ = a.Svc.Store.GeoIPProvider(r.Context(), tid)
+	}
+	switch prov {
+	case "dbip", "maxmind", "crowdsec":
+	default:
+		fail(w, http.StatusBadRequest, errors.New("provider must be dbip, maxmind or crowdsec"))
+		return
+	}
+	if rerr := a.Svc.RefreshGeoIPFrom(r.Context(), tid, prov); rerr != nil {
 		fail(w, http.StatusBadGateway, rerr)
 		return
 	}
-	a.audit(r, tid, "geoip.refresh", "settings", 0, "downloaded from MaxMind")
+	// Say which feed. The line read "downloaded from MaxMind" whatever
+	// the source actually was, so the audit trail disagreed with the
+	// database it was describing.
+	a.audit(r, tid, "geoip.refresh", "settings", 0, "downloaded from "+prov)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true,
 		"note": "stored — apply to send it to the proxies"})
 }

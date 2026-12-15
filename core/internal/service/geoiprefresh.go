@@ -12,13 +12,29 @@ import (
 	"time"
 )
 
-// RefreshGeoIP downloads the operator's own MaxMind database and stores
-// it.
+// RefreshGeoIP downloads from whichever feed this installation uses.
 //
-// Their licence key, their account, their download. Nothing about the
-// database is redistributed by this project — which is the whole reason
-// it is fetched at run time rather than shipped in an image.
-func (s *Service) RefreshGeoIP(ctx context.Context, tenant int64) (err error) {
+// Nothing about any of these databases is redistributed by this
+// project — which is the whole reason they are fetched at run time
+// rather than shipped in an image.
+func (s *Service) RefreshGeoIP(ctx context.Context, tenant int64) error {
+	prov, err := s.Store.GeoIPProvider(ctx, tenant)
+	if err != nil {
+		prov = "dbip"
+	}
+	return s.RefreshGeoIPFrom(ctx, tenant, prov)
+}
+
+// RefreshGeoIPFrom downloads from ONE named feed, whether or not it is
+// the one this installation uses.
+//
+// Fetching and choosing are separate acts. An operator comparing feeds
+// wants to pull a copy and look at it — its size, its build date, what
+// it says about an address they know — before handing the whole
+// installation over to it. Tying the two together meant the only way
+// to see what a feed held was to adopt it first, and the only way back
+// was to adopt the old one again and re-download.
+func (s *Service) RefreshGeoIPFrom(ctx context.Context, tenant int64, provider string) (err error) {
 	defer func() {
 		msg := ""
 		if err != nil {
@@ -30,7 +46,7 @@ func (s *Service) RefreshGeoIP(ctx context.Context, tenant int64) (err error) {
 	// The copy CrowdSec already keeps, when that is what was chosen.
 	// Nothing is downloaded and no credential is needed: the file is
 	// already on this host, put there by the operator's own CrowdSec.
-	if prov, perr := s.Store.GeoIPProvider(ctx, tenant); perr == nil && prov == "crowdsec" {
+	if provider == "crowdsec" {
 		body, name, mod, cerr := crowdsecGeoIP()
 		if cerr != nil {
 			return cerr
@@ -43,7 +59,7 @@ func (s *Service) RefreshGeoIP(ctx context.Context, tenant int64) (err error) {
 	// DB-IP's free country database: no account, no key, MaxMind's own
 	// format. The default on a fresh install, so country rules and the
 	// attack map work out of the box rather than after a signup.
-	if prov, perr := s.Store.GeoIPProvider(ctx, tenant); perr == nil && prov == "dbip" {
+	if provider == "dbip" {
 		body, name, derr := dbipGeoIP(ctx)
 		if derr != nil {
 			return derr

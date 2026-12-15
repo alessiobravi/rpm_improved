@@ -85,6 +85,10 @@ a{color:var(--accent)}
 :root{--toph:58px}
 body.drawered .top{position:fixed;top:0;left:var(--nav);right:0;z-index:60}
 body.drawered .content{padding-top:var(--toph)}
+/* Fetch and Use sit together on a source row. Two acts, so two
+   buttons, and they must not wrap apart on a narrow card. */
+.srcbtns{display:flex;gap:6px;flex:0 0 auto;align-items:center}
+.srcbtns .btn{white-space:nowrap}
 @media (max-width:860px){body.drawered .top{left:0}}
 @media (max-width:760px){
   body.drawered .top{position:sticky;left:auto;right:auto}

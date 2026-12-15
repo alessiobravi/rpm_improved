@@ -63,21 +63,34 @@ export function GeoIPScreen({ onChanged }: { onChanged: () => void }) {
   };
   useEffect(load, []);
 
+  // Pull a copy from one feed. This does NOT change which feed the
+  // installation uses: an operator comparing them wants to see what a
+  // feed holds -- its size, its build date, what it says about an
+  // address they know -- before handing everything over to it.
   const fetchFrom = async (provider: string) => {
     setWorking(provider); setResult(null);
     try {
-      // Selecting and fetching are one intention. Doing them
-      // separately left the chosen row describing a copy nobody had
-      // asked for yet.
-      await put("/geoip/provider", { provider });
-      await post("/geoip/refresh", {});
+      await post("/geoip/refresh", { provider });
       setResult({ ok: true, from: provider });
-      notify("ok", "Fetched.");
+      notify("ok", "Fetched. Apply to send it to the proxies.");
       load(); onChanged();
     } catch (e: any) {
       setResult({ ok: false, error: e.message });
-      // The source is still selected, so a retry does not need the
-      // choice making again.
+      load();
+    } finally { setWorking(null); }
+  };
+
+  // Name the feed every later refresh and every scheduled update
+  // reads from. Nothing is downloaded here, so the row still
+  // describes whichever copy is actually loaded.
+  const useFeed = async (provider: string) => {
+    setWorking(provider); setResult(null);
+    try {
+      await put("/geoip/provider", { provider });
+      notify("ok", "This installation now uses this feed. Fetch to load a copy.");
+      load(); onChanged();
+    } catch (e: any) {
+      setResult({ ok: false, error: e.message });
       load();
     } finally { setWorking(null); }
   };
@@ -113,11 +126,11 @@ export function GeoIPScreen({ onChanged }: { onChanged: () => void }) {
       <Source id="dbip" name="DB-IP free edition"
         detail="No account or key needed · about 8 MB"
         current={p.current} loaded={db?.origin} busy={busy} working={working}
-        onFetch={fetchFrom} />
+        onFetch={fetchFrom} onUse={useFeed} />
       <Source id="maxmind" name="Your own MaxMind account"
         detail="Licence key under Settings"
         current={p.current} loaded={db?.origin} busy={busy} working={working}
-        onFetch={fetchFrom} />
+        onFetch={fetchFrom} onUse={useFeed} />
       {/* When this source cannot be used, say WHY. The reason was
           already in the API answer and the screen replaced it with a
           size and a name, so an operator saw a dead row with no way
@@ -129,7 +142,7 @@ export function GeoIPScreen({ onChanged }: { onChanged: () => void }) {
         warn={p.crowdsec.stale ? `its data is ${p.crowdsec.age_days} days old` : undefined}
         disabled={!p.crowdsec.available}
         current={p.current} loaded={db?.origin} busy={busy} working={working}
-        onFetch={fetchFrom} />
+        onFetch={fetchFrom} onUse={useFeed} />
       <div className="tog srcrow">
         <div style={{ minWidth: 0 }}>
           <div className="tl">A file you upload{" "}
@@ -190,10 +203,10 @@ export function GeoIPScreen({ onChanged }: { onChanged: () => void }) {
   </>);
 }
 
-function Source({ id, name, detail, warn, disabled, current, loaded, busy, working, onFetch }: {
+function Source({ id, name, detail, warn, disabled, current, loaded, busy, working, onFetch, onUse }: {
   id: string; name: string; detail: string; warn?: string; disabled?: boolean;
   current: string; loaded?: string; busy: boolean; working: string | null;
-  onFetch: (id: string) => void;
+  onFetch: (id: string) => void; onUse: (id: string) => void;
 }) {
   // Two different facts, and the screen used to show only one of
   // them under a word that meant both: which source the loaded file
@@ -213,11 +226,30 @@ function Source({ id, name, detail, warn, disabled, current, loaded, busy, worki
         <div className="th">{detail}</div>
         {mine && <div className="prog" style={{ marginBottom: 0 }}><span /></div>}
       </div>
-      <button className="btn sm"
-        disabled={busy || disabled || !!working}
-        onClick={() => onFetch(id)}>
-        {mine ? "Fetching…" : isLoaded ? "Fetch again" : "Fetch from here"}
-      </button>
+      {/* Two acts, two buttons.
+          Fetch pulls a copy from THIS feed and shows what it holds,
+          without changing anything the installation relies on. Use is
+          the commitment: it names the feed every later refresh and
+          every scheduled update reads from.
+          They were one button, so the only way to see what a feed
+          held was to adopt it first, and the only way back was to
+          adopt the old one again and download it a second time. */}
+      <div className="srcbtns">
+        <button className="btn sm"
+          disabled={busy || disabled || !!working}
+          onClick={() => onFetch(id)}
+          title={`Download a copy from ${name} now, without changing which feed this installation uses`}>
+          {mine ? "Fetching…" : "Fetch"}
+        </button>
+        <button className={`btn sm${isNext ? "" : " primary"}`}
+          disabled={busy || disabled || !!working || isNext}
+          onClick={() => onUse(id)}
+          title={isNext
+            ? `This installation already uses ${name}`
+            : `Make ${name} the feed this installation uses from now on`}>
+          {isNext ? "In use" : "Use"}
+        </button>
+      </div>
     </div>
   );
 }
