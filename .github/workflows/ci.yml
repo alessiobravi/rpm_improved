@@ -233,6 +233,13 @@ jobs:
           printf 'DATA_ENCRYPTION_KEY=%s\n' "$(openssl rand -base64 32)" >> .env
           printf 'DB_PASSWORD=%s\n' "$(openssl rand -hex 24)" >> .env
           printf 'RPM_PANEL_BIND=127.0.0.1\nRPM_PANEL_PORT=81\n' >> .env
+          # High ports, because the runner is not ours and 443 was already
+          # taken on it once: "failed to bind host port 0.0.0.0:443/tcp:
+          # address already in use", which failed a release for a reason
+          # that had nothing to do with the release. Nothing here needs the
+          # standard ports: the container side never moves, so redirects and
+          # certificates are unaffected, and this job does no http-01.
+          printf 'PROXY_HTTP_PORT=18080\nPROXY_HTTPS_PORT=18443\n' >> .env
           docker compose up -d
           echo "::group::waiting for the panel"
           for i in $(seq 1 90); do
@@ -270,7 +277,7 @@ jobs:
           # exists, and a reload cannot change which file it reads.
           echo "::group::waiting for the site"
           for i in $(seq 1 45); do
-            code=$(curl -s -o /tmp/site.html -w '%{http_code}' -H 'Host: rpm.example.test' http://127.0.0.1:80/ || true)
+            code=$(curl -s -o /tmp/site.html -w '%{http_code}' -H 'Host: rpm.example.test' http://127.0.0.1:18080/ || true)
             [ "$code" = "200" ] && break
             [ "$i" = "45" ] && { echo "last status: $code"; docker compose logs rpm-proxy | tail -40; exit 1; }
             sleep 2
