@@ -7,6 +7,22 @@ while it is below 1.0: the interface may still change between minor
 versions, and anything that does will be said here plainly rather than
 left for you to find.
 
+## v0.7.5 — 2026-12-15
+
+- **An attack on a name you do not manage was never counted.** The
+  event was kept — a request for a domain nobody configured here is
+  often the first sign that something is pointed at this proxy that
+  should not be — but the daily rollup's primary key cannot hold a
+  NULL, so every one of them was refused and logged as "storing an
+  attack event failed". On a quiet lab that was 85 errors a day and
+  6,172 of 27,773 events, so the dashboard's chart was missing 22% of
+  its attacks without saying so.
+
+- **An attack on the map opens.** The map showed you an attack and had
+  nothing more to say about it; the Attacks screen opens the payload,
+  the rule that matched and a one-click exception. Both feeds on the
+  map now open the same thing.
+
 ## v0.7.4 — 2026-12-14
 
 A phone layout, instead of a window layout let out at the seams. Every
