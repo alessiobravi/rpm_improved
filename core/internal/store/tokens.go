@@ -24,7 +24,14 @@ type APIToken struct {
 	Revoked    bool     `json:"revoked"`
 }
 
-var ValidScopes = []string{"read", "write", "apply"}
+// ValidScopes are what a token may be given.
+//
+// "ban" is deliberately narrow and deliberately NOT implied by "write":
+// a SIEM that can block an address should not also be able to edit a
+// host, read a certificate, or apply a configuration. It is the only
+// scope handed to something outside this installation, so it is the
+// one that has to be small.
+var ValidScopes = []string{"read", "write", "apply", "ban"}
 
 // NewAPIToken returns the secret exactly once. Nothing stores it in readable
 // form, so a lost token is replaced rather than recovered.

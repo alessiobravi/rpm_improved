@@ -88,6 +88,16 @@ func (a *API) requireAuth(next http.Handler) http.Handler {
 			if r.URL.Path == "/api/v1/apply" {
 				need = "apply"
 			}
+			// The source-decision routes take "ban" INSTEAD of "write", so a
+			// token made for a SIEM carries one small permission rather than
+			// the run of the API. A token that already has write keeps
+			// working, because write is the broader claim.
+			switch r.URL.Path {
+			case "/api/v1/sources/ban", "/api/v1/sources/allow":
+				if t.Can("ban") {
+					need = "ban"
+				}
+			}
 			if !t.Can(need) {
 				fail(w, http.StatusForbidden,
 					fmt.Errorf("this token has scopes %v; %q is required here", t.Scopes, need))

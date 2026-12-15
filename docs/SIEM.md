@@ -91,7 +91,92 @@ five registrations, five lots of state on ephemeral disks, and integrity
 checks watching a read-only image. Run one agent on the host, which
 works today and needs nothing from this product.
 
-It does not let the SIEM ban anything. RPM already decides bans, with
-CrowdSec alongside it, and a third opinion arriving over syslog would
-have to be reconciled with both. If you want that, it should be designed
-rather than bolted on.
+It does not take orders over syslog. Forwarding is one way out. A SIEM
+that wants to act calls the API with a token, which is a different
+thing with a different permission — see below.
+
+
+## Letting the SIEM act
+
+A SIEM correlating across an estate knows things one proxy cannot: an
+address probing three hosts is a scan, and the third host never sees the
+first two. Two routes let it say so.
+
+```
+POST /api/v1/sources/ban     {"value","duration","reason","rule"}
+POST /api/v1/sources/allow   {"value","reason"}
+```
+
+### The token
+
+Make one in the panel's API tokens with the **`ban`** scope and nothing
+else:
+
+```sh
+rpm-core token new wazuh --scopes ban
+```
+
+That scope can block and clear an address and can do **nothing else** —
+not read a host, not read a certificate, not apply a configuration.
+Verified: the same token answers `403` on `/hosts`, `/settings` and
+`/apply`. Give a system outside this installation the smallest thing
+that does the job.
+
+### Precedence
+
+```
+global allowlist   outranks everything, including inspection
+this               outranks CrowdSec's own decisions
+CrowdSec           its own scenarios and shared blocklists
+WAF                request content — nothing automated overrides it
+```
+
+The last line matters. An **allow here clears source decisions; it does
+not stop the request being inspected.** Otherwise anything that could get
+an address cleared could deliver an attack unexamined, and a SIEM-driven
+allow is automated and broad where the operator's allowlist is
+deliberate and narrow.
+
+This applies to proxy frontends, which is where source decisions are
+evaluated.
+
+### How it is enforced
+
+Through the CrowdSec local API, not a second mechanism. The proxy
+already polls decisions every few seconds and caches them in shared
+memory, so a ban placed here takes effect in seconds without a reload,
+with a TTL the store understands and a per-origin grouping the panel
+already shows. **SIEM bans therefore need CrowdSec enabled.**
+
+Every decision is attributed and expiring:
+
+```
+value=203.0.113.77  origin=siem:wazuh  duration=9m54s
+scenario=Multiple attacks (wazuh rule 110005)
+```
+
+The origin is the token's name, so the panel can group and mute by it
+and the Unblock screen can say which rule did this. A reason is
+required — an unexplained ban is one nobody can review — and a missing
+duration becomes four hours rather than forever, because a ban placed
+by an automated thing with no end is how a false positive becomes
+permanent.
+
+### Wiring it to Wazuh
+
+[`integrations/wazuh/rpm-ban.sh`](../integrations/wazuh/rpm-ban.sh) is
+the active-response script. Wazuh calls it with `add` when a rule fires
+and `delete` when the timeout expires, so the ban lifts by itself.
+
+```xml
+<active-response>
+  <command>rpm-ban</command>
+  <location>local</location>
+  <rules_id>110004,110005</rules_id>
+  <timeout>14400</timeout>
+</active-response>
+```
+
+110004 is a critical attack; 110005 is one address attacking twenty
+times in a minute. Both are decisions a correlator can make and a single
+proxy cannot.

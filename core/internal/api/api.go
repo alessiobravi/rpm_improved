@@ -105,6 +105,7 @@ func (a *API) Handler() http.Handler {
 	a.authProtected(protected)
 	a.passkeyProtected(protected)
 	a.resourceRoutes(protected)
+	a.sourceRoutes(protected)
 	a.placementRoutes(protected)
 	a.certRoutes(protected)
 	a.settingsRoutes(protected)
