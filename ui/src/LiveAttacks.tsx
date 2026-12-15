@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { get } from "./api";
+import { get, type WAFEvent, type Host } from "./api";
+import { EventDetail } from "./Exceptions";
 import { Sec, Pill, Loading, ScrollBox } from "./ui";
 import { Help } from "./Tip";
 import { CENTROID, countryName } from "./countries";
@@ -26,6 +27,28 @@ export function LiveAttacks({ initialHost }: { initialHost?: string }) {
   const [hours, setHours] = useState(24);
   const [feed, setFeed] = useState<Live[]>([]);
   const [paused, setPaused] = useState(false);
+  /* The map showed an attack and then had nothing to say about it. The
+     Attacks screen opens the payload, the rule that matched and a
+     one-click exception for a false positive; a row here is the same
+     event, so it opens the same thing. The feed carries only what the
+     map needs to draw, so the full event is fetched by its id. */
+  const [open, setOpen] = useState<WAFEvent | null>(null);
+  const [opening, setOpening] = useState<string | null>(null);
+  const [full, setFull] = useState<Host[]>([]);
+
+  async function openEvent(eventID: string) {
+    if (!eventID || opening) return;
+    setOpening(eventID);
+    try {
+      const [ev, hs] = await Promise.all([
+        get<WAFEvent[]>(`/events?event_id=${encodeURIComponent(eventID)}&limit=1&internal=true`),
+        full.length ? Promise.resolve(full) : get<Host[]>("/hosts"),
+      ]);
+      if (!full.length) setFull(hs);
+      if (ev && ev.length) setOpen(ev[0]);
+    } catch { /* the toast from api.ts has already said so */ }
+    finally { setOpening(null); }
+  }
   // What the attacks are a fraction OF. A count of attacks with no
   // denominator cannot say whether a site is under attack or merely
   // busy: two hundred blocks against a million requests is noise,
@@ -272,7 +295,7 @@ export function LiveAttacks({ initialHost }: { initialHost?: string }) {
           </div>
         </div>
 
-        {pick && <CountryAttacks cc={pick} hours={hours} host={host}
+        {pick && <CountryAttacks cc={pick} hours={hours} host={host} onOpen={openEvent}
           onClose={() => setPick(null)} />}
 
         <div className="row" style={{ gap: 16, marginTop: 8, flexWrap: "wrap" }}>
@@ -306,8 +329,11 @@ export function LiveAttacks({ initialHost }: { initialHost?: string }) {
       ) : (
         <ScrollBox min={300}><div className="tailf full">
           {shown.map((f, i) => (
-            <div className={`tl-row ${f.action === "Prevent" ? "blocked" : "detected"}`}
-              key={`${f.event_id}-${i}`}>
+            <div className={`tl-row click ${f.action === "Prevent" ? "blocked" : "detected"}`}
+              key={`${f.event_id}-${i}`} role="button" tabIndex={0}
+              title="Open this attack"
+              onClick={() => openEvent(f.event_id)}
+              onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openEvent(f.event_id); } }}>
               <span className="tl-when">{(f.at || "").replace("T", " ").slice(0, 19)}</span>
               <Pill k={f.action === "Prevent" ? "crit" : "warn"} nb>
                 {f.action === "Prevent" ? "blocked" : "recorded"}</Pill>
@@ -318,6 +344,8 @@ export function LiveAttacks({ initialHost }: { initialHost?: string }) {
             </div>))}
         </div></ScrollBox>)}
     </div>
+    {open && <EventDetail event={open} hosts={full}
+      onClose={() => setOpen(null)} onChanged={() => {}} />}
   </>);
 }
 
@@ -330,8 +358,9 @@ export function LiveAttacks({ initialHost }: { initialHost?: string }) {
  *  whole window — filtering locally would show an empty list under a
  *  country the map says has two hundred.
  */
-function CountryAttacks({ cc, hours, host, onClose }: {
+function CountryAttacks({ cc, hours, host, onClose, onOpen }: {
   cc: string; hours: number; host: string; onClose: () => void;
+  onOpen: (eventID: string) => void;
 }) {
   const [d, setD] = useState<{ ready: boolean; rows: any[]; note?: string } | null>(null);
   useEffect(() => {
@@ -360,7 +389,11 @@ function CountryAttacks({ cc, hours, host, onClose }: {
       ) : (
         <div className="tailf" style={{ maxHeight: 320 }}>
           {d.rows.map((f) => (
-            <div className={`tl-row ${f.action === "Prevent" ? "blocked" : "detected"}`} key={f.id}>
+            <div className={`tl-row click ${f.action === "Prevent" ? "blocked" : "detected"}`}
+              role="button" tabIndex={0} title="Open this attack"
+              onClick={() => onOpen(f.event_id)}
+              onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpen(f.event_id); } }}
+              key={f.id}>
               <span className="tl-when">{(f.at || "").replace("T", " ").slice(0, 19)}</span>
               <Pill k={f.action === "Prevent" ? "crit" : "warn"} nb>
                 {f.action === "Prevent" ? "blocked" : "recorded"}</Pill>
