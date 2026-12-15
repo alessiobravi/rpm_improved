@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net"
 	"net/url"
 	"strings"
@@ -105,7 +106,14 @@ func (s *Store) InsertWAFEvent(ctx context.Context, tenant int64, e WAFEventIn) 
 		  blocked = waf_daily.blocked + EXCLUDED.blocked,
 		  detected = waf_daily.detected + EXCLUDED.detected`,
 		tenant, e.At, hostID, blocked, detected)
-	return err
+	if err != nil {
+		// Worth naming, because this used to arrive as "storing an attack
+		// event failed" and read as though the attack had been lost. It
+		// had not: the event is written above and shows on the Attacks
+		// screen. What failed is the tally behind the dashboard's chart.
+		return fmt.Errorf("the attack was recorded but the daily tally was not: %w", err)
+	}
+	return nil
 }
 
 type WAFEvent struct {
