@@ -70,7 +70,13 @@ func (a *API) addressReport(w http.ResponseWriter, r *http.Request) {
 		// Worth saying: a cache that silently never writes turns every
 		// click into a fresh query against a rate-limited server, and
 		// the only symptom is being refused later.
-		a.Log.Warn("whois: caching the answer failed", "ip", ip, "err", serr)
+		//
+		// res.IP, not the query parameter. The parameter is whatever
+		// was in the URL and could carry newlines, which would let a
+		// caller forge entries in this log. res.IP has been through
+		// net.ParseIP and back out via String(), so it can only be an
+		// address.
+		a.Log.Warn("whois: caching the answer failed", "ip", res.IP, "err", serr)
 	}
 	out["whois"] = res
 	out["whois_fetched"] = time.Now().UTC().Format("2006-01-02 15:04:05")
