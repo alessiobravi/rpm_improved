@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useAutoReload, AutoReloadToggle } from "./AutoReload";
 import { DataTable, Pill, Sec, Empty, Loading, type Col , ScrollBox} from "./ui";
 import { get, type WAFEvent, type Daily, type Host } from "./api";
 import { EventDetail } from "./Exceptions";
@@ -168,7 +169,8 @@ export function Attacks({ hosts, onChanged, initialQuery }: {
   const [q, setQ] = useState(initialQuery ?? "");
   const [open, setOpen] = useState<WAFEvent | null>(null);
 
-  useEffect(() => {
+  // Named so it can be called on a timer as well as on a filter change.
+  const load = useCallback(() => {
     const p = new URLSearchParams();
     if (hostID) p.set("host_id", hostID);
     if (action) p.set("action", action);
@@ -180,6 +182,9 @@ export function Attacks({ hosts, onChanged, initialQuery }: {
     if (hostID) d.set("host_id", hostID);
     get<Daily>(`/events/daily?${d}`).then(setDaily).catch(() => setDaily(null));
   }, [hostID, action, q, minSev]);
+
+  useEffect(load, [load]);
+  const auto = useAutoReload(load, [load]);
 
   const cols: Col<WAFEvent>[] = [
     { key: "at", head: "when", width: "150px", cell: (e) => <span className="mono">{e.at}</span> },
@@ -202,7 +207,9 @@ export function Attacks({ hosts, onChanged, initialQuery }: {
     {daily && <Trend daily={daily} />}
     {daily && <Effect daily={daily} />}
 
-    <Sec t="Recent attacks" />
+    <Sec t="Recent attacks">
+      <AutoReloadToggle on={auto.on} setOn={auto.setOn} />
+    </Sec>
     <div className="row filterbar" style={{ gap: 10, marginBottom: 13, flexWrap: "wrap" }}>
       <label className="srch" style={{ flex: 1, minWidth: 240, maxWidth: 360 }}>
         <svg viewBox="0 0 16 16" width="15" height="15" fill="none"

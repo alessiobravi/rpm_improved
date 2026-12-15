@@ -17,6 +17,7 @@ import (
 
 	"github.com/alessiobravi/rpm_improved/core/internal/crowdsec"
 	"github.com/alessiobravi/rpm_improved/core/internal/service"
+	"github.com/alessiobravi/rpm_improved/core/internal/siem"
 	"github.com/alessiobravi/rpm_improved/core/internal/store"
 )
 
@@ -32,6 +33,10 @@ type API struct {
 	// Certs is nil when ACME is not configured, and the endpoints say so
 	// rather than failing somewhere deeper with a less useful message.
 	Certs *service.CertService
+
+	// SIEM copies attacks and configuration changes to somebody else's
+	// collector. Nil when nothing is configured, which is the default.
+	SIEM *siem.Forwarder
 	// CrowdSec is nil when no local API is configured; the endpoints then say
 	// so rather than failing somewhere deeper.
 	CrowdSec *crowdsec.Client

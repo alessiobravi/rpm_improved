@@ -306,6 +306,11 @@ export type Settings = {
   acme_enabled?: boolean | null;
   acme_email?: string | null;
   acme_directory?: string | null;
+  siem_enabled?: boolean | null;
+  siem_host?: string | null;
+  siem_port?: number | null;
+  siem_protocol?: string | null;
+  siem_audit?: boolean | null;
 };
 
 export type GeoIPStatus = {

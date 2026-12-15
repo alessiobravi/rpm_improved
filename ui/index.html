@@ -463,6 +463,16 @@ body.trialing .fmap.docked{top:calc(var(--toph) + var(--trialh))}
 .tl-row.click{cursor:pointer}
 .tl-row.click:hover{background:var(--raise)}
 .tl-row.click:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+/* The auto-reload control. A dot that is lit while the screen is
+   following, and dark while it is held, so the state is readable
+   without reading the word beside it. */
+.liveled{width:7px;height:7px;border-radius:50%;background:var(--dim);
+  flex:none;margin-right:6px;transition:background .2s}
+.liveled.on{background:var(--ok);box-shadow:0 0 0 3px color-mix(in srgb,var(--ok) 22%,transparent);
+  animation:livepulse 2.4s ease-in-out infinite}
+@keyframes livepulse{0%,100%{opacity:1}50%{opacity:.55}}
+@media (prefers-reduced-motion:reduce){.liveled.on{animation:none}}
+.sec .btn.sm{margin-left:10px;flex:none}
 .tl-row:first-child{background:var(--raise)}
 .tl-row > *{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tl-when{font-family:var(--mono);font-size:11.5px;color:var(--dim)}

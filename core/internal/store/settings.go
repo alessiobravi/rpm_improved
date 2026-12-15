@@ -32,6 +32,13 @@ type TenantSettings struct {
 	ACMEEnabled       *bool   `json:"acme_enabled"`
 	ACMEEmail         *string `json:"acme_email"`
 	ACMEDirectory     *string `json:"acme_directory"`
+
+	// Where to copy events for somebody else's SIEM. See migration 0080.
+	SIEMEnabled  *bool   `json:"siem_enabled"`
+	SIEMHost     *string `json:"siem_host"`
+	SIEMPort     *int    `json:"siem_port"`
+	SIEMProtocol *string `json:"siem_protocol"`
+	SIEMAudit    *bool   `json:"siem_audit"`
 }
 
 func (s *Store) Settings(ctx context.Context, tenant int64) (*TenantSettings, error) {
@@ -41,12 +48,14 @@ func (s *Store) Settings(ctx context.Context, tenant int64) (*TenantSettings, er
 		       to_char(geoip_updated_at,'YYYY-MM-DD HH24:MI:SS'), geoip_sha256,
 		       waf_fail_open_ms, coalesce(waf_fail_mode,'closed'),
 		       status_page_enabled, status_page_title,
-		       acme_enabled, acme_email, acme_directory
+		       acme_enabled, acme_email, acme_directory,
+		       siem_enabled, siem_host, siem_port, siem_protocol, siem_audit
 		FROM tenant_setting WHERE tenant_id=$1`, tenant).
 		Scan(&t.GlobalAllowlist, &t.TrustedProxies, &t.GeoIPDatabase, &t.GeoIPUpdatedAt, &t.GeoIPSHA256,
 			&t.WAFFailOpenMS, &t.WAFFailMode,
 			&t.StatusPageEnabled, &t.StatusPageTitle,
-			&t.ACMEEnabled, &t.ACMEEmail, &t.ACMEDirectory)
+			&t.ACMEEnabled, &t.ACMEEmail, &t.ACMEDirectory,
+			&t.SIEMEnabled, &t.SIEMHost, &t.SIEMPort, &t.SIEMProtocol, &t.SIEMAudit)
 	if err != nil {
 		// A tenant created before this table exists still needs to work.
 		if _, e := s.Pool.Exec(ctx,
@@ -111,13 +120,30 @@ func (s *Store) SaveSettings(ctx context.Context, tenant int64, in TenantSetting
 		in.ACMEEmail = &e
 	}
 
+	if in.SIEMProtocol != nil && *in.SIEMProtocol != "" &&
+		*in.SIEMProtocol != "udp" && *in.SIEMProtocol != "tcp" {
+		return fmt.Errorf(`the SIEM transport must be "udp" or "tcp"; got %q`, *in.SIEMProtocol)
+	}
+	if in.SIEMPort != nil && *in.SIEMPort != 0 && (*in.SIEMPort < 1 || *in.SIEMPort > 65535) {
+		return fmt.Errorf("a port is between 1 and 65535; got %d", *in.SIEMPort)
+	}
+	if in.SIEMEnabled != nil && *in.SIEMEnabled &&
+		(in.SIEMHost == nil || strings.TrimSpace(*in.SIEMHost) == "") {
+		return errors.New("forwarding needs somewhere to forward to: set the collector's address")
+	}
+	if in.SIEMHost != nil {
+		h := strings.TrimSpace(*in.SIEMHost)
+		in.SIEMHost = &h
+	}
+
 	_, err = s.Pool.Exec(ctx, `
 		INSERT INTO tenant_setting (tenant_id, global_allowlist, trusted_proxies,
 		                            waf_fail_open_ms, waf_fail_mode,
 		                            status_page_enabled, status_page_title,
 		                            acme_enabled, acme_email, acme_directory,
-		                            updated_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,now())
+		                            siem_enabled, siem_host, siem_port,
+		                            siem_protocol, siem_audit, updated_at)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,now())
 		ON CONFLICT (tenant_id) DO UPDATE SET
 		  global_allowlist=EXCLUDED.global_allowlist,
 		  trusted_proxies=EXCLUDED.trusted_proxies,
@@ -127,10 +153,16 @@ func (s *Store) SaveSettings(ctx context.Context, tenant int64, in TenantSetting
 		  status_page_title=EXCLUDED.status_page_title,
 		  acme_enabled=EXCLUDED.acme_enabled,
 		  acme_email=EXCLUDED.acme_email,
-		  acme_directory=EXCLUDED.acme_directory, updated_at=now()`,
+		  acme_directory=EXCLUDED.acme_directory,
+		  siem_enabled=EXCLUDED.siem_enabled,
+		  siem_host=EXCLUDED.siem_host,
+		  siem_port=EXCLUDED.siem_port,
+		  siem_protocol=EXCLUDED.siem_protocol,
+		  siem_audit=EXCLUDED.siem_audit, updated_at=now()`,
 		tenant, allow, trusted, in.WAFFailOpenMS, mode,
 		in.StatusPageEnabled, in.StatusPageTitle,
-		in.ACMEEnabled, in.ACMEEmail, in.ACMEDirectory)
+		in.ACMEEnabled, in.ACMEEmail, in.ACMEDirectory,
+		in.SIEMEnabled, in.SIEMHost, in.SIEMPort, in.SIEMProtocol, in.SIEMAudit)
 	return err
 }
 

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { get, type WAFEvent, type Host } from "./api";
+import { useAutoReload, AutoReloadToggle } from "./AutoReload";
 import { EventDetail } from "./Exceptions";
 import { Sec, Pill, Loading, ScrollBox } from "./ui";
 import { Help } from "./Tip";
@@ -92,6 +93,10 @@ export function LiveAttacks({ initialHost }: { initialHost?: string }) {
     get<Geo>(`/attacks/geo?hours=${hours}&host=${host}`).then(setGeo).catch(() => setGeo(null));
   };
   useEffect(loadGeo, [hours, host]);
+  // The map counts a window that keeps moving, so its own numbers age
+  // even while the live feed below it fills. Both follow the same
+  // switch, so "live" means one thing on this screen.
+  const auto = useAutoReload(loadGeo, [hours, host]);
   useEffect(() => { get<HostOpt[]>("/attacks/hosts").then(setHosts).catch(() => setHosts([])); }, []);
   useEffect(() => {
     get<{ lat: number | null; lon: number | null; country: string; source: string }>("/fleet/location")
@@ -209,7 +214,9 @@ export function LiveAttacks({ initialHost }: { initialHost?: string }) {
       </div>)}
 
     <Sec t="Where it comes from"
-      n={geo ? `${placed.length} countries` : undefined} />
+      n={geo ? `${placed.length} countries` : undefined}>
+      <AutoReloadToggle on={auto.on} setOn={auto.setOn} />
+    </Sec>
     <div className="card" style={{ padding: 14, marginBottom: 20 }}>
       {!geo?.ready ? (
         <p className="hint" style={{ margin: 0 }}>

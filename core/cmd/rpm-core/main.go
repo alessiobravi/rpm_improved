@@ -28,6 +28,7 @@ import (
 	"github.com/alessiobravi/rpm_improved/core/internal/notify"
 	"github.com/alessiobravi/rpm_improved/core/internal/secrets"
 	"github.com/alessiobravi/rpm_improved/core/internal/service"
+	"github.com/alessiobravi/rpm_improved/core/internal/siem"
 	"github.com/alessiobravi/rpm_improved/core/internal/store"
 	"github.com/alessiobravi/rpm_improved/core/internal/update"
 )
@@ -412,6 +413,10 @@ func cmdServe() error {
 	svc := configured(s, cfg)
 	svc.Log = log
 
+	// The forwarder exists whether or not anything is configured, so the
+	// panel can switch it on without a restart.
+	fwd := siem.New(log)
+
 	// Attack events arrive here. Without a target the policy does not name us
 	// and the feed stays empty, which is better than half-populated.
 	if cfg.EventsTarget != "" {
@@ -438,6 +443,17 @@ func cmdServe() error {
 				// lurches: a burst arrives as one lump a few seconds
 				// late, which is the opposite of watching something
 				// happen.
+				// And out to a collector, if one is configured. After
+				// storing, never instead of it: the database is the
+				// record and this is a copy.
+				fwd.Attack(map[string]any{
+					"at": e.At, "host": e.Host, "source_ip": e.SourceIP,
+					"action": e.Action, "attack_type": e.AttackType,
+					"severity": e.Severity, "confidence": e.Confidence,
+					"uri": e.URI, "method": e.Method, "event_id": e.EventID,
+					"matched": e.Matched, "rule": e.Rule, "practice": e.Practice,
+					"threat_level": e.Threat,
+				})
 				svc.EmitAttack(map[string]any{
 					"at": e.At, "host": e.Host, "source_ip": e.SourceIP,
 					"action": e.Action, "attack_type": e.AttackType,
@@ -455,6 +471,47 @@ func cmdServe() error {
 	} else {
 		log.Warn("attack events disabled: set RPM_EVENTS_TARGET to the address proxies should send to")
 	}
+	// The SIEM feed. Off until the panel says otherwise, and reloaded
+	// rather than restarted: turning forwarding on is a save, not a
+	// restart of the control plane.
+	go fwd.Run(ctx)
+	go func() {
+		t := time.NewTicker(20 * time.Second)
+		defer t.Stop()
+		apply := func() {
+			set, serr := s.Settings(ctx, tid)
+			if serr != nil {
+				return
+			}
+			cfg := siem.Settings{}
+			if set.SIEMEnabled != nil {
+				cfg.Enabled = *set.SIEMEnabled
+			}
+			if set.SIEMHost != nil {
+				cfg.Host = *set.SIEMHost
+			}
+			if set.SIEMPort != nil {
+				cfg.Port = *set.SIEMPort
+			}
+			if set.SIEMProtocol != nil {
+				cfg.Protocol = *set.SIEMProtocol
+			}
+			if set.SIEMAudit != nil {
+				cfg.Audit = *set.SIEMAudit
+			}
+			fwd.Configure(cfg)
+		}
+		apply()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				apply()
+			}
+		}
+	}()
+
 	// One relay per installation, set once.
 	notify.Relay = cfg.SMTP
 	if cfg.SMTP.Configured() {
@@ -504,7 +561,7 @@ func cmdServe() error {
 		log.Info("single sign-on ready", "issuer", cfg.OIDC.Issuer,
 			"signup", cfg.OIDC.AllowSignup, "mapped_groups", len(cfg.OIDC.RoleMap))
 	}
-	a := &api.API{Svc: svc, Log: log, UI: api.UIFS(), CORSOrigins: cfg.CORSOrigins,
+	a := &api.API{SIEM: fwd, Svc: svc, Log: log, UI: api.UIFS(), CORSOrigins: cfg.CORSOrigins,
 		StatusPage: cfg.StatusPageEnabled, StatusPageTitle: cfg.StatusPageTitle,
 		UnblockForm: cfg.UnblockForm, TrustProxyHeaders: cfg.TrustProxyHeaders,
 		UnblockPerHour: cfg.UnblockPerHour, UnblockExpireDays: cfg.UnblockExpireDays,

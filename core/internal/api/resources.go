@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/alessiobravi/rpm_improved/core/internal/auth"
+	"github.com/alessiobravi/rpm_improved/core/internal/siem"
 	"github.com/alessiobravi/rpm_improved/core/internal/store"
 )
 
@@ -71,6 +73,7 @@ func (a *API) resourceRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/protection", a.listProtection)
 	mux.HandleFunc("GET /api/v1/health-checks", a.listHealth)
 	mux.HandleFunc("GET /api/v1/events", a.listEvents)
+	mux.HandleFunc("POST /api/v1/siem/test", a.siemTest)
 	mux.HandleFunc("GET /api/v1/events/daily", a.listDaily)
 }
 
@@ -505,6 +508,15 @@ func (a *API) audit(r *http.Request, tenant int64, action, objType string, id in
 		actor, kind = "token:"+t.Name, "api_key"
 	}
 	a.Svc.Store.RecordAudit(r.Context(), tenant, actor, kind, action, objType, id, detail)
+	// A SIEM wants this feed more than it wants the attacks: attacks say
+	// what the internet tried, this says what somebody here changed.
+	if a.SIEM != nil {
+		a.SIEM.Audit(map[string]any{
+			"at": time.Now().UTC().Format(time.RFC3339), "actor": actor,
+			"actor_kind": kind, "action": action, "object_type": objType,
+			"object_id": id, "detail": detail,
+		})
+	}
 }
 
 // listProtection answers "is each host actually doing what it is set to?" --
@@ -864,4 +876,38 @@ func (a *API) trialSettingsSave(w http.ResponseWriter, r *http.Request) {
 	a.audit(r, tid, "apply.trial_settings", "settings", 0,
 		fmt.Sprintf("%ds, enabled=%v", in.Seconds, in.Enabled))
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// siemTest sends one line to the address in the form, so the panel can
+// say whether it works instead of leaving somebody watching a
+// collector to find out.
+func (a *API) siemTest(w http.ResponseWriter, r *http.Request) {
+	if a.SIEM == nil {
+		fail(w, http.StatusNotImplemented, errors.New("forwarding is not available in this build"))
+		return
+	}
+	var in struct {
+		Host     string `json:"siem_host"`
+		Port     int    `json:"siem_port"`
+		Protocol string `json:"siem_protocol"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	cfg := siem.Settings{Enabled: true, Host: in.Host, Port: in.Port, Protocol: in.Protocol}
+	if err := a.SIEM.Check(cfg); err != nil {
+		fail(w, http.StatusBadGateway, err)
+		return
+	}
+	note := "sent. Look for it in the collector."
+	if in.Protocol != "tcp" {
+		// Said plainly: UDP accepts a write to a closed port without
+		// complaint, so this proves the packet left, not that anything
+		// received it.
+		note = "sent over UDP, which cannot tell you whether anything " +
+			"received it. Look for it in the collector; if it is not " +
+			"there, try TCP, which does report a refused connection."
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "note": note})
 }

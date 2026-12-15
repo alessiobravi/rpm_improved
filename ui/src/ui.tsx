@@ -36,8 +36,15 @@ export const Pill = ({ k, nb, children }: { k: string; nb?: boolean; children: R
   );
 };
 
-export const Sec = ({ t, n }: { t: string; n?: string }) => (
-  <div className="sec"><h2>{t}</h2>{n && <span className="secn">{n}</span>}<span className="rule" /></div>
+/** A section heading. Children sit at its right, past the rule, for a
+ *  control that belongs to the section rather than to a row inside it. */
+export const Sec = ({ t, n, children }: { t: string; n?: string; children?: ReactNode }) => (
+  <div className="sec">
+    <h2>{t}</h2>
+    {n && <span className="secn">{n}</span>}
+    <span className="rule" />
+    {children}
+  </div>
 );
 
 export const Kpi = ({ k, v, s, tone }: { k: string; v: ReactNode; s: string; tone?: string }) => (

@@ -57,6 +57,12 @@ export function SettingsScreen({ onChanged }: { onChanged: () => void }) {
   const [acmeOn, setAcmeOn] = useState(false);
   const [acmeEmail, setAcmeEmail] = useState("");
   const [acmeDir, setAcmeDir] = useState("");
+  const [siemOn, setSiemOn] = useState(false);
+  const [siemHost, setSiemHost] = useState("");
+  const [siemPort, setSiemPort] = useState("514");
+  const [siemProto, setSiemProto] = useState("udp");
+  const [siemAudit, setSiemAudit] = useState(true);
+  const [siemTesting, setSiemTesting] = useState(false);
   const file = useRef<HTMLInputElement>(null);
 
   const load = async () => {
@@ -73,6 +79,11 @@ export function SettingsScreen({ onChanged }: { onChanged: () => void }) {
       setAcmeOn(a.acme_enabled ?? false);
       setAcmeEmail(a.acme_email ?? "");
       setAcmeDir(a.acme_directory ?? "");
+      setSiemOn(a.siem_enabled ?? false);
+      setSiemHost(a.siem_host ?? "");
+      setSiemPort(String(a.siem_port ?? 514));
+      setSiemProto(a.siem_protocol ?? "udp");
+      setSiemAudit(a.siem_audit ?? true);
       setLoaded(true);
     } catch (e) {
       if (e instanceof Unauthorized) return;
@@ -97,6 +108,11 @@ export function SettingsScreen({ onChanged }: { onChanged: () => void }) {
         acme_enabled: acmeOn,
         acme_email: acmeEmail.trim(),
         acme_directory: acmeDir.trim(),
+        siem_enabled: siemOn,
+        siem_host: siemHost.trim(),
+        siem_port: Number(siemPort) || 514,
+        siem_protocol: siemProto,
+        siem_audit: siemAudit,
       });
       // Only when it has something to say: an empty pair means the card
       // never loaded or was cleared, and writing nulls here would undo
@@ -268,6 +284,60 @@ export function SettingsScreen({ onChanged }: { onChanged: () => void }) {
       </>)}
     </Section>
 
+    <Section t="SIEM and XDR forwarding" n="a copy of every attack, and every change, to your collector">
+      <Toggle label="Forward events to a collector"
+        hint="Syslog to a Wazuh manager, a Graylog input, or anything else that listens. A copy — the record stays here."
+        on={siemOn} set={setSiemOn} />
+      {siemOn && (<>
+        <div className="fr">
+          <Field label="Collector address" hint="Hostname or address of the receiver.">
+            <input className="inp mono" value={siemHost} placeholder="wazuh.example.net"
+              onChange={(e) => setSiemHost(e.target.value)} />
+          </Field>
+          <Field label="Port" hint="514 is the syslog default. A Wazuh manager's 1514 is for its own agents and will not take this.">
+            <input className="inp mono" type="number" min={1} max={65535} value={siemPort}
+              onChange={(e) => setSiemPort(e.target.value)} />
+          </Field>
+          <Field label="Transport"
+            hint="UDP loses events silently under load and cannot tell you the port is closed. TCP tells you.">
+            <select className="inp" value={siemProto} onChange={(e) => setSiemProto(e.target.value)}>
+              <option value="udp">UDP</option>
+              <option value="tcp">TCP</option>
+            </select>
+          </Field>
+        </div>
+        <Toggle label="Send configuration changes too"
+          hint="Who changed what, alongside the attacks. It is the feed that answers “who opened that port on Tuesday”."
+          on={siemAudit} set={setSiemAudit} />
+        <div style={{ marginTop: 10 }}>
+          <button type="button" className="btn sm" disabled={siemTesting || !siemHost.trim()}
+            onClick={async () => {
+              setSiemTesting(true);
+              try {
+                const r = await post<{ note?: string }>("/siem/test", {
+                  siem_host: siemHost.trim(),
+                  siem_port: Number(siemPort) || 514,
+                  siem_protocol: siemProto,
+                });
+                notify("ok", r.note || "Sent.");
+              } catch (e) {
+                notify("err", e instanceof Error ? e.message : String(e));
+              } finally { setSiemTesting(false); }
+            }}>
+            {siemTesting ? "Sending…" : "Send a test line"}
+          </button>
+          <span className="hint" style={{ marginLeft: 10 }}>
+            Uses the address in this form, saved or not.
+          </span>
+        </div>
+        <p className="hint">
+          Decoders and rules for Wazuh are in <span className="mono">integrations/wazuh/</span>:
+          they turn each line into fields you can alert on, and rank an attack that was
+          <b> not</b> blocked above one that was.
+        </p>
+      </>)}
+    </Section>
+
     <Section t="Public status page" n="what visitors can see about uptime">
       <Toggle label="Publish a status page at /status"
         hint="Unauthenticated, and empty until you also switch a site's own listing on — turning this on publishes nothing by itself."
@@ -304,7 +374,8 @@ export function SettingsScreen({ onChanged }: { onChanged: () => void }) {
 
     <SaveBar formKey="settings-page" ownSave={save} busy={busy}
       values={loaded && locLoaded ? { allow, trusted, loc, failOpen, failMode,
-        statusOn, statusTitle, acmeOn, acmeEmail, acmeDir } : null} />
+        statusOn, statusTitle, acmeOn, acmeEmail, acmeDir,
+        siemOn, siemHost, siemPort, siemProto, siemAudit } : null} />
 
   </>);
 }
