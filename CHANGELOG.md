@@ -7,6 +7,29 @@ while it is below 1.0: the interface may still change between minor
 versions, and anything that does will be said here plainly rather than
 left for you to find.
 
+## v0.7.6 — 2026-12-15
+
+- **SIEM and XDR forwarding.** A copy of every attack, and optionally
+  every configuration change, sent as syslog to a collector you already
+  run. Configured under **Settings → SIEM and XDR forwarding**, with a
+  test button that says plainly what UDP can and cannot prove.
+
+  Decoders and rules for Wazuh ship in `integrations/wazuh/`. The
+  decoder hands the JSON to Wazuh's own, so every field becomes one you
+  can write a rule against. The rules rank **an attack that was not
+  blocked above one that was** — a refused attack is the system
+  working; an attack in detect mode is one nobody stopped.
+
+  It never blocks the caller: a collector that stops answering must not
+  slow down storing an attack. The record is the database; this is a
+  copy. See [docs/SIEM.md](docs/SIEM.md).
+
+- **The Attacks screen and the map refresh themselves.** Both answered
+  "what is happening" with data fetched when you opened them, so the
+  answer aged while you watched it. Five seconds, on by default, with
+  one control on both screens. Off is remembered per browser, and a
+  hidden tab is not polled.
+
 ## v0.7.5 — 2026-12-15
 
 - **An attack on a name you do not manage was never counted.** The
