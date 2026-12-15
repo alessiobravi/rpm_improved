@@ -241,7 +241,7 @@ function Source({ id, name, detail, warn, disabled, current, loaded, busy, worki
           title={`Download a copy from ${name} now, without changing which feed this installation uses`}>
           {mine ? "Fetching…" : "Fetch"}
         </button>
-        <button className={`btn sm${isNext ? "" : " primary"}`}
+        <button className={`btn sm${isNext ? " inuse" : " primary"}`}
           disabled={busy || disabled || !!working || isNext}
           onClick={() => onUse(id)}
           title={isNext

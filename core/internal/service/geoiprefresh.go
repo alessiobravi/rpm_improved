@@ -64,8 +64,10 @@ func (s *Service) RefreshGeoIPFrom(ctx context.Context, tenant int64, provider s
 		if derr != nil {
 			return derr
 		}
-		return s.Store.SaveGeoIPFrom(ctx, tenant,
-			fmt.Sprintf("%s from DB-IP, free edition", name), body, "dbip")
+		// The filename alone. The screen prints the origin on the next
+		// line, so carrying it in the name too read as
+		// "...mmdb from DB-IP, free edition / from DB-IP's free edition".
+		return s.Store.SaveGeoIPFrom(ctx, tenant, name, body, "dbip")
 	}
 
 	edition, _, key, cerr := s.Store.GeoIPCredential(ctx, tenant)

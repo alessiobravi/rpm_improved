@@ -1479,6 +1479,18 @@ h1{font-family:var(--display);font-size:clamp(18px,2.5vw,23px);font-weight:700;l
 .btn.primary:not(.pulse):hover:not(:disabled){background:var(--ok);border-color:var(--ok)}
 .btn.block{width:100%;justify-content:center;display:flex}
 .btn:disabled{opacity:.55;cursor:progress}
+/* The feed this installation actually uses, in green.
+   It is disabled because there is nothing to do to it, but the
+   generic disabled style dims to 55% and shows a progress cursor --
+   which reads as "loading, wait" rather than "this is the one". So it
+   keeps full contrast and an ordinary cursor: the state is the point
+   of the button, not a reason to grey it out. */
+.btn.inuse,.btn.inuse:disabled{opacity:1;cursor:default;
+  background:var(--ok);border-color:var(--ok);color:#FFFFFF;font-weight:650}
+:root[data-theme="dark"] .btn.inuse,
+:root[data-theme="dark"] .btn.inuse:disabled{color:#07231A}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .btn.inuse,
+  :root:not([data-theme="light"]) .btn.inuse:disabled{color:#07231A}}
 .btn:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 input:where(:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"])),
 textarea,.inp{
