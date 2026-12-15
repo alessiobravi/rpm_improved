@@ -137,6 +137,13 @@ type WAFEvent struct {
 	Rule       string  `json:"rule_name"`
 	Practice   string  `json:"practice_name"`
 	Threat     int     `json:"threat_level"`
+	// Country is filled in when the row is served, not when it is
+	// stored. Resolving at write time would freeze each row against
+	// whichever database happened to be loaded that second, and would
+	// leave every event recorded before this existed with no country
+	// at all. Looking it up on the way out costs a memory read and
+	// answers for the whole history.
+	Country string `json:"country,omitempty"`
 }
 
 type EventFilter struct {

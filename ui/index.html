@@ -1479,6 +1479,13 @@ h1{font-family:var(--display);font-size:clamp(18px,2.5vw,23px);font-weight:700;l
 .btn.primary:not(.pulse):hover:not(:disabled){background:var(--ok);border-color:var(--ok)}
 .btn.block{width:100%;justify-content:center;display:flex}
 .btn:disabled{opacity:.55;cursor:progress}
+/* A flag is an emoji: it inherits the mono stack in some rows and
+   renders as two boxed letters. Give it a text stack and a little
+   room so it sits level with the name beside it. */
+.flagico{font-family:"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif;
+  font-size:1.05em;line-height:1;margin-right:5px;vertical-align:-1px}
+.geoline{display:flex;align-items:center;gap:0;white-space:nowrap;overflow:hidden;
+  text-overflow:ellipsis}
 /* The feed in use and the loaded database disagree. Not an error --
    it is the ordinary state between choosing a feed and fetching from
    it -- so it warns rather than alarms. */

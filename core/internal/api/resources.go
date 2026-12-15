@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/alessiobravi/rpm_improved/core/internal/auth"
+	"github.com/alessiobravi/rpm_improved/core/internal/geoip"
 	"github.com/alessiobravi/rpm_improved/core/internal/siem"
 	"github.com/alessiobravi/rpm_improved/core/internal/store"
 )
@@ -553,6 +554,20 @@ func (a *API) listEvents(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err)
 		return
+	}
+	// Where each address is, answered on the way out.
+	//
+	// The list showed an address and nothing else, so telling a
+	// customer's office in Milan from a host in a country the site
+	// never serves meant copying the address somewhere else. The map
+	// had this and the list did not, for the same events.
+	//
+	// Empty when no database is loaded, or when the address is not in
+	// it, and the screen simply shows no flag rather than a wrong one.
+	if a.ensureGeoIP(r.Context(), tid) {
+		for i := range ev {
+			ev[i].Country = geoip.Country(ev[i].SourceIP)
+		}
 	}
 	writeJSON(w, http.StatusOK, ev)
 }

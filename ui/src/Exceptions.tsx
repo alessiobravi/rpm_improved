@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { flag, countryName } from "./countries";
 import { Action, RowOps } from "./Actions";
 import { useNewAction } from "./NewAction";
 import { Pill, Drawer, Field, Toggle, Empty, Loading } from "./ui";
@@ -275,6 +276,11 @@ export function EventDetail({ event, hosts, onClose, onChanged }: {
       {row("incident", <span className="mono">{event.event_id || "—"}</span>)}
       {row("host", event.host || "—")}
       {row("from", <span className="mono">{event.source_ip}</span>)}
+      {event.country && row("country", (
+        <span><span className="flagico">{flag(event.country)}</span>
+          {countryName(event.country)}{" "}
+          <span className="mono sec">{event.country}</span></span>
+      ))}
       {row("request", <span className="mono">{event.method} {event.uri}</span>)}
       {row("matched", `${event.matched_location} ${event.matched}`.trim() || "—")}
       {row("payload", event.matched_sample

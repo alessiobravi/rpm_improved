@@ -4,7 +4,7 @@ import { useAutoReload, AutoReloadToggle } from "./AutoReload";
 import { EventDetail } from "./Exceptions";
 import { Sec, Pill, Loading, ScrollBox } from "./ui";
 import { Help } from "./Tip";
-import { CENTROID, countryName } from "./countries";
+import { CENTROID, countryName, flag } from "./countries";
 import { WORLD } from "./world";
 
 type Country = { country: string; blocked: number; detected: number; sources: number };
@@ -13,6 +13,7 @@ type HostOpt = { id: number; domain: string; count: number };
 type Live = {
   at: string; host: string; source_ip: string; action: string;
   attack_type: string; severity: string; uri: string; event_id: string; matched: string;
+  country?: string;
 };
 
 /* Equirectangular, matching the projection the outlines were
@@ -345,7 +346,11 @@ export function LiveAttacks({ initialHost }: { initialHost?: string }) {
               <Pill k={f.action === "Prevent" ? "crit" : "warn"} nb>
                 {f.action === "Prevent" ? "blocked" : "recorded"}</Pill>
               <span className="tl-what">{f.attack_type}</span>
-              <span className="tl-from mono">{f.source_ip}</span>
+              <span className="tl-from mono">
+                {f.country && (
+                  <span className="flagico" title={countryName(f.country)}>
+                    {flag(f.country)}</span>
+                )}{f.source_ip}</span>
               <span className="tl-host">{f.host}</span>
               <span className="tl-uri mono" title={f.uri}>{f.uri}</span>
             </div>))}

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { flag, countryName } from "./countries";
 import { useAutoReload, AutoReloadToggle } from "./AutoReload";
 import { DataTable, Pill, Sec, Empty, Loading, type Col , ScrollBox} from "./ui";
 import { get, type WAFEvent, type Daily, type Host } from "./api";
@@ -195,7 +196,18 @@ export function Attacks({ hosts, onChanged, initialQuery }: {
         <div className="pri">{e.host || "—"}</div>
         <div className="sec">{e.method} {e.uri.slice(0, 60)}</div>
       </>) },
-    { key: "src", head: "from", width: "140px", cell: (e) => <span className="mono">{e.source_ip}</span> },
+    // The address alone left "is this our Milan office, or a host in a
+    // country we never serve?" to be answered by copying it somewhere
+    // else. The map knew; the list, for the same events, did not.
+    { key: "src", head: "from", width: "168px", cell: (e) => (<>
+        <div className="mono">{e.source_ip}</div>
+        {e.country && (
+          <div className="sec geoline" title={countryName(e.country)}>
+            <span className="flagico">{flag(e.country)}</span>
+            {countryName(e.country)}
+          </div>
+        )}
+      </>) },
     { key: "type", head: "what", width: "170px", cell: (e) => (<>
         <div>{e.attack_type || "—"}</div>
         {e.matched && <div className="sec">{e.matched.slice(0, 40)}</div>}

@@ -222,6 +222,10 @@ export type WAFEvent = {
   attack_type: string; matched: string; event_id: string;
   internal: boolean; matched_sample: string; matched_location: string;
   rule_name: string; practice_name: string; threat_level: number;
+  /** Two-letter code for where source_ip is, resolved when the row is
+   *  served. Absent when no GeoIP database is loaded or the address is
+   *  not in it — show nothing rather than a wrong flag. */
+  country?: string;
 };
 
 export type CacheProfile = {
