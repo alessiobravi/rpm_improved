@@ -147,6 +147,27 @@ func (f *Forwarder) Attack(fields map[string]any) {
 	f.queue("attack", fields)
 }
 
+// Probe queues one health-probe event. Never blocks.
+//
+// The engine inspects our own loopback health check like any other
+// request and rates it Info, so it arrives as a real engine event
+// that is not an attack on anything. It goes out under its own kind
+// rather than as an attack: on the attack feed it matched a rule for
+// "an attack was detected and NOT blocked" at high severity, on every
+// single one -- measured at six a minute on a two-node lab, 8,640 a
+// day, our own plumbing raising the alarm that protection had failed.
+//
+// Forwarded rather than dropped. It is evidence that the inspection
+// path on that node is alive, and a collector can file it or ignore
+// it; quietly discarding events is the failure this feed exists to
+// avoid.
+func (f *Forwarder) Probe(fields map[string]any) {
+	if !f.Enabled() {
+		return
+	}
+	f.queue("probe", fields)
+}
+
 // Audit queues one configuration change. Never blocks.
 func (f *Forwarder) Audit(fields map[string]any) {
 	if !f.AuditEnabled() {

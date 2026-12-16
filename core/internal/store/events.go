@@ -33,6 +33,20 @@ type WAFEventIn struct {
 	Raw        json.RawMessage
 }
 
+// IsInternalURI reports whether an event came from our own health probe
+// rather than from a request aimed at a site.
+//
+// Exported, and the only definition, because there were nearly two. The
+// store used it to keep probes out of the rollup and out of the panel,
+// while the SIEM forwarder had no notion of it at all and shipped them
+// to somebody else's collector as ordinary attacks -- where a rule for
+// "an attack was detected and NOT blocked" fired on every one. Two
+// places deciding what counts as an attack, disagreeing, is how that
+// happened; one place is the fix.
+func IsInternalURI(uri string) bool {
+	return strings.HasPrefix(uri, "/__rpm/probe")
+}
+
 // InsertWAFEvent stores the event and updates the daily rollup in one
 // statement each. The rollup is written as events arrive so "attacks per day"
 // never has to scan the whole table, and so raw events can be pruned later
@@ -41,7 +55,7 @@ func (s *Store) InsertWAFEvent(ctx context.Context, tenant int64, e WAFEventIn) 
 	// Our own loopback traffic, from the node's internal listener. Still
 	// recorded, because anything arriving there is worth seeing, but never
 	// counted as an attack on a site: it was not aimed at one.
-	internal := strings.HasPrefix(e.URI, "/__rpm/probe")
+	internal := IsInternalURI(e.URI)
 
 	var hostID *int64
 	// Resolve the domain to a host. An event for a name this panel does not
@@ -173,12 +187,20 @@ func (s *Store) WAFEvents(ctx context.Context, tenant int64, f EventFilter) ([]W
 		       e.confidence, e.attack_type, e.matched, e.event_id, e.internal,
 		       e.matched_sample, e.matched_location, e.rule_name, e.practice_name, e.threat_level
 		FROM waf_event e LEFT JOIN node n ON n.id = e.node_id
+		-- 'info' is the engine's lowest rating and a real one. It used
+		-- to fall into ELSE 0, the same bucket as an event whose
+		-- severity was never recorded at all -- so "rated
+		-- informational" and "we do not know" were one value, and
+		-- neither could be asked for. It ranks 1 now and the rest
+		-- shift up, which leaves ELSE 0 meaning only what it says.
 		CROSS JOIN LATERAL (SELECT CASE lower(e.severity)
-		    WHEN 'critical' THEN 4 WHEN 'high' THEN 3
-		    WHEN 'medium' THEN 2 WHEN 'low' THEN 1 ELSE 0 END AS rank) sev
+		    WHEN 'critical' THEN 5 WHEN 'high' THEN 4
+		    WHEN 'medium' THEN 3 WHEN 'low' THEN 2
+		    WHEN 'info' THEN 1 ELSE 0 END AS rank) sev
 		CROSS JOIN LATERAL (SELECT CASE lower($8)
-		    WHEN 'critical' THEN 4 WHEN 'high' THEN 3
-		    WHEN 'medium' THEN 2 WHEN 'low' THEN 1 ELSE 0 END AS rank) want
+		    WHEN 'critical' THEN 5 WHEN 'high' THEN 4
+		    WHEN 'medium' THEN 3 WHEN 'low' THEN 2
+		    WHEN 'info' THEN 1 ELSE 0 END AS rank) want
 		WHERE e.tenant_id = $1
 		  AND ($7 OR NOT e.internal)
 		  AND ($2::bigint IS NULL OR e.proxy_host_id = $2)

@@ -446,14 +446,29 @@ func cmdServe() error {
 				// And out to a collector, if one is configured. After
 				// storing, never instead of it: the database is the
 				// record and this is a copy.
-				fwd.Attack(map[string]any{
+				//
+				// Our own health probe goes out under its own kind.
+				// It is a real engine event and worth having, but it
+				// is not an attack on a site -- and sent as one it
+				// matched "an attack was detected and NOT blocked" in
+				// the collector's rules, at high severity, on every
+				// one -- measured at six a minute on a two-node lab,
+				// 8,640 a day. The panel has always hidden these
+				// and kept them out of the attack tallies; this is
+				// the same judgement, applied where it had not been.
+				out := map[string]any{
 					"at": e.At, "host": e.Host, "source_ip": e.SourceIP,
 					"action": e.Action, "attack_type": e.AttackType,
 					"severity": e.Severity, "confidence": e.Confidence,
 					"uri": e.URI, "method": e.Method, "event_id": e.EventID,
 					"matched": e.Matched, "rule": e.Rule, "practice": e.Practice,
 					"threat_level": e.Threat,
-				})
+				}
+				if store.IsInternalURI(e.URI) {
+					fwd.Probe(out)
+				} else {
+					fwd.Attack(out)
+				}
 				svc.EmitAttack(map[string]any{
 					"at": e.At, "host": e.Host, "source_ip": e.SourceIP,
 					"action": e.Action, "attack_type": e.AttackType,
