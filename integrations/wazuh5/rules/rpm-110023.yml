@@ -4,17 +4,17 @@ status: experimental
 description: |
     A configuration was pushed to the proxies.
     
-    Every change reaches the proxies through an apply. Useful as a time marker.
+    Every change reaches the proxies through an apply. A useful time marker.
 references:
-    - https://github.com/alessiobravi/rpm_improved/blob/main/docs/SIEM.md
+    - https://github.com/alessiobravi/rpm_improved/blob/main/integrations/wazuh5/README.md
 author: RPM Improved
 date: 2026-12-16
 logsource:
     product: rpm-improved
 detection:
     selection:
-        event: 'audit'
-        action: 'apply'
+        event.dataset: 'rpm-improved.audit'
+        event.action: 'apply'
     condition: selection
 falsepositives:
     - Deliberate testing against a protected site

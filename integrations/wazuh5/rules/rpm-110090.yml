@@ -4,16 +4,16 @@ status: experimental
 description: |
     The test event from the RPM panel.
     
-    Proves the pipeline end to end. If this does not appear, nothing else will.
+    Proves the pipeline end to end. If this is not queryable, nothing else will be.
 references:
-    - https://github.com/alessiobravi/rpm_improved/blob/main/docs/SIEM.md
+    - https://github.com/alessiobravi/rpm_improved/blob/main/integrations/wazuh5/README.md
 author: RPM Improved
 date: 2026-12-16
 logsource:
     product: rpm-improved
 detection:
     selection:
-        event: 'test'
+        event.dataset: 'rpm-improved.test'
     condition: selection
 falsepositives:
     - Deliberate testing against a protected site

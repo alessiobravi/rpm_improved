@@ -4,16 +4,16 @@ status: experimental
 description: |
     Someone changed something in the proxy.
     
-    The audit feed. Volume is low; useful as context beside an attack.
+    Context beside an attack. Low volume.
 references:
-    - https://github.com/alessiobravi/rpm_improved/blob/main/docs/SIEM.md
+    - https://github.com/alessiobravi/rpm_improved/blob/main/integrations/wazuh5/README.md
 author: RPM Improved
 date: 2026-12-16
 logsource:
     product: rpm-improved
 detection:
     selection:
-        event: 'audit'
+        event.dataset: 'rpm-improved.audit'
     condition: selection
 falsepositives:
     - Deliberate testing against a protected site

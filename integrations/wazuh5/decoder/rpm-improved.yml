@@ -1,0 +1,132 @@
+# RPM Improved -> Wazuh 5.0 decoder
+#
+# Maps our event into Wazuh Common Schema paths. Not a passthrough: on
+# 5.0 the index is a closed allow-list, so a document carrying our raw
+# field names is REJECTED, not merely unmatched.
+#
+# Validate with logtest before promoting. We cannot run a 5.0 manager
+# here, so treat the WCS paths below as proposed-and-checkable rather
+# than verified: each one is standard ECS, but only your allow-list
+# can confirm it is among the 2315 permitted paths.
+#
+#     echo '<one line from events.json>' | wazuh-logtest
+#
+# Anything logtest rejects, tell us and we will change it here.
+
+name: decoder/rpm-improved/0
+
+metadata:
+  module: rpm-improved
+  title: RPM Improved WAF and audit events
+  description: >
+    Attacks recorded or refused by the RPM Improved reverse proxy, and
+    administrator actions taken in its panel. Delivered as one JSON
+    object per line by an agent reading /var/log/rpm/events.json.
+  versions:
+    - "0.7.8"
+  references:
+    - https://github.com/alessiobravi/rpm_improved/blob/main/integrations/wazuh5/README.md
+
+parents:
+  - decoder/integrations/0
+
+# Only our events. The agent may read other files through the same
+# pipeline, and a decoder that accepts anything JSON would claim them.
+check: $event.original.product == "rpm-improved"
+
+parse:
+  - event.original: <_rpm/json>
+
+normalize:
+  # ---------------------------------------------------------------
+  # Common to every event.
+  #
+  # event.module is how a vendor integration is named in ECS, and is
+  # what replaces our old "product" field. It is also the selector the
+  # Sigma rules match on and the thing to query when proving delivery:
+  # "product: rpm-improved" cannot work, because product is not a
+  # permitted path.
+  # ---------------------------------------------------------------
+  - map:
+      - event.module: rpm-improved
+      - event.provider: $_rpm.actor_kind
+      - '@timestamp': $_rpm.at
+
+  # ---------------------------------------------------------------
+  # Attacks.
+  # ---------------------------------------------------------------
+  - check: $_rpm.event == "attack"
+    map:
+      - event.kind: alert
+      - event.category: [intrusion_detection]
+      - event.dataset: rpm-improved.waf
+      - event.id: $_rpm.event_id
+      - source.ip: $_rpm.source_ip
+      - url.domain: $_rpm.host
+      - url.path: $_rpm.uri
+      - http.request.method: $_rpm.method
+      - rule.name: $_rpm.rule
+      - rule.category: $_rpm.attack_type
+      - rule.ruleset: $_rpm.practice
+      - rule.description: $_rpm.matched
+      - event.risk_score: $_rpm.threat_level
+      # The word, kept readable. event.severity is typed long, so the
+      # number goes there and the original stays here.
+      - log.level: $_rpm.severity
+      - threat.indicator.confidence: $_rpm.confidence
+
+  # Prevent means the request was refused; Detect means it was
+  # recognised and allowed through. Two different outcomes, and the
+  # second is the one worth alerting on.
+  - check: $_rpm.event == "attack" AND $_rpm.action == "Prevent"
+    map:
+      - event.action: blocked
+      - event.outcome: success
+  - check: $_rpm.event == "attack" AND $_rpm.action == "Detect"
+    map:
+      - event.action: detected
+      - event.outcome: failure
+
+  # event.severity is a long. Ours is a word, so it is mapped rather
+  # than cast -- a cast would silently produce 0 and every attack
+  # would look equally unimportant.
+  - check: $_rpm.severity == "Critical"
+    map:
+      - event.severity: 9
+  - check: $_rpm.severity == "High"
+    map:
+      - event.severity: 7
+  - check: $_rpm.severity == "Medium"
+    map:
+      - event.severity: 5
+  - check: $_rpm.severity == "Low"
+    map:
+      - event.severity: 3
+
+  # ---------------------------------------------------------------
+  # Administrator actions.
+  #
+  # The feed that carries "somebody weakened protection", which is the
+  # detection most worth having and is NOT on the attack feed.
+  # ---------------------------------------------------------------
+  - check: $_rpm.event == "audit"
+    map:
+      - event.kind: event
+      - event.category: [configuration]
+      - event.dataset: rpm-improved.audit
+      - event.action: $_rpm.action
+      - event.outcome: success
+      - user.name: $_rpm.actor
+      - event.severity: 3
+
+  # ---------------------------------------------------------------
+  # The forwarding test, so a pipeline can be proven end to end.
+  # ---------------------------------------------------------------
+  - check: $_rpm.event == "test"
+    map:
+      - event.kind: event
+      - event.category: [configuration]
+      - event.dataset: rpm-improved.test
+      - event.action: forwarding-test
+      - event.outcome: success
+      - event.severity: 1

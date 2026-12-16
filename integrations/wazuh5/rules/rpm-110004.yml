@@ -4,17 +4,17 @@ status: experimental
 description: |
     An attack the WAF rated critical.
     
-    Highest confidence and severity the inspection engine assigns.
+    Highest severity the inspection engine assigns. Fires alongside 110002 or 110003, which say whether it was stopped.
 references:
-    - https://github.com/alessiobravi/rpm_improved/blob/main/docs/SIEM.md
+    - https://github.com/alessiobravi/rpm_improved/blob/main/integrations/wazuh5/README.md
 author: RPM Improved
 date: 2026-12-16
 logsource:
     product: rpm-improved
 detection:
     selection:
-        event: 'attack'
-        severity: 'Critical'
+        event.dataset: 'rpm-improved.waf'
+        event.severity: 9
     condition: selection
 falsepositives:
     - Deliberate testing against a protected site

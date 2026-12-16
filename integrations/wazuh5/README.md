@@ -75,53 +75,68 @@ over at 64 MB keeping one previous generation.
 </localfile>
 ```
 
-## The decoder contract
+## The decoder
 
-Because an unmatched event vanishes silently, here is exactly what we
-emit, so the decoder can be written against it rather than guessed at.
+`decoder/rpm-improved.yml`. **We wrote it**, because the mapping is a
+decision about our schema and leaving it to you was the wrong way
+round.
 
-Every event carries `product: "rpm-improved"` and an `event` field that
-is `attack`, `audit` or `test`.
+It cannot be a passthrough: on 5.0 the index is a closed allow-list,
+so a document carrying our raw field names is rejected outright rather
+than merely unmatched. Every field is mapped to a Wazuh Common Schema
+path.
 
-**`event: "attack"`**
-
-| Field | Type | Notes |
+| Ours | WCS path | Note |
 |---|---|---|
-| `at` | string | RFC 3339, UTC |
-| `host` | string | the site that was hit; a bare IP means it was aimed at the address |
-| `source_ip` | string | the visitor |
-| `action` | string | `Prevent` (refused) or `Detect` (recorded, allowed through) |
-| `attack_type` | string | `SQL Injection`, `Path Traversal`, `General`, … |
-| `severity` | string | `Low` `Medium` `High` `Critical` |
-| `confidence` | string | same scale |
-| `threat_level` | integer | 0–10 |
-| `method`, `uri` | string | the request |
-| `event_id` | string | UUID, matches the incident id on the refusal page |
-| `matched`, `rule`, `practice` | string | what fired |
+| `product` | `event.module` = `rpm-improved` | the selector every rule matches on |
+| — | `event.dataset` | `rpm-improved.waf` / `.audit` / `.test` |
+| `at` | `@timestamp` | |
+| `source_ip` | `source.ip` | |
+| `host` | `url.domain` | a bare IP means it was aimed at the address |
+| `uri` | `url.path` | |
+| `method` | `http.request.method` | |
+| `event_id` | `event.id` | matches the incident id on the refusal page |
+| `action` | `event.action` + `event.outcome` | `blocked`/`detected` |
+| `severity` | `event.severity` | **mapped, not cast**: Low 3, Medium 5, High 7, Critical 9 |
+| `severity` | `log.level` | the original word, kept readable |
+| `threat_level` | `event.risk_score` | 0–10 |
+| `attack_type` | `rule.category` | |
+| `rule` | `rule.name` | |
+| `practice` | `rule.ruleset` | |
+| `matched` | `rule.description` | |
+| `confidence` | `threat.indicator.confidence` | |
+| `actor` | `user.name` | audit only |
+| `actor_kind` | `event.provider` | `user` or `token` |
 
-**`event: "audit"`**
+`event.severity` being typed `long` is why severity is mapped rather
+than cast. A cast would silently produce `0` and every attack would
+look equally unimportant.
 
-| Field | Type | Notes |
-|---|---|---|
-| `at` | string | RFC 3339, UTC |
-| `actor` | string | an operator's address, or `token:<name>` |
-| `actor_kind` | string | `user` or `token` |
-| `action` | string | `settings.save`, `host.update`, `apply`, … |
-| `object_type`, `object_id` | string, integer | what was changed |
-| `detail` | string | free text, often empty |
+**Three we are unsure of**, and would rather ask than guess:
 
-**`event: "test"`** carries `detail` and nothing else. It is what the
-panel's Test button sends.
+- `log.level` and `threat.indicator.confidence` — standard ECS, but
+  only your allow-list says whether they are among the 2315 permitted
+  paths. If either is not, tell us and we will drop it; nothing
+  depends on them.
+- `object_type` and `object_id` on audit events have **no** clean WCS
+  home and are currently dropped. They say *which* host or profile was
+  changed. Options as we see them: fold them into `event.reason` as
+  text, or extend the template. Your call — we did not want to invent
+  a field that gets the document rejected.
+
+Validate with `wazuh-logtest` before promoting. We cannot run a 5.0
+manager here, so treat the paths above as proposed-and-checkable.
+Anything logtest rejects, tell us and we will change it at our end
+rather than leave you patching locally.
 
 ## The rules
 
-`rules/` holds ten Sigma rules. Each has a UUID, a **string** level,
-and keeps its old 4.x number as a tag (`rpm.legacy_rule_id.110021`) so
-both sides can still grep for it.
+`rules/` holds nine Sigma rules. Each has a UUID, a **string** level,
+matches dotted WCS paths, and keeps its old 4.x number as a tag
+(`rpm.legacy_rule_id.110021`) so both sides can still grep for it.
 
 | Was | Level | Fires on |
 |---|---|---|
-| 110001 | medium | an attack was recorded |
 | 110002 | low | an attack was refused — the WAF working |
 | 110003 | **high** | an attack detected but **not** blocked |
 | 110004 | **critical** | a critical attack |
@@ -132,9 +147,21 @@ both sides can still grep for it.
 | 110023 | low | a configuration was applied |
 | 110090 | low | forwarding test received |
 
-They are marked `status: experimental` because we cannot validate them
-against a 5.0 manager ourselves. Please run them through Content
-Manager and tell us what needs changing — we will fix them here.
+### 110001 is gone
+
+It matched every attack, so it fired alongside 110002, 110003 and
+110004 — up to three findings for one request. In 4.x `if_sid` gave
+the narrower rules precedence; Sigma has no equivalent, so the fix is
+not to write the broad rule at all. 110020 still covers "an
+administrator did something", because nothing else overlaps it.
+
+### 110021 no longer matches host.update
+
+Editing a proxy host is routine and was raising a high-severity
+"protection was weakened" on every save — noise on precisely the rule
+that must not be noisy. It now matches only the actions that genuinely
+reduce inspection: a WAF profile changed, its mode changed, or an
+exception added.
 
 ### 110021 is an audit event, and this matters
 
@@ -143,32 +170,35 @@ WAF profile is set to detect-only or an exception is added, which is
 the first thing an intruder does after reaching the admin panel.
 
 It arrives on the **audit** feed, not the attack feed. Taking "attacks
-only" removes it. Our own integration guide used to invite exactly that
-mistake; the setting is now labelled for what it costs to switch off
-rather than for what it contains.
+only" removes it. Our own integration guide used to invite exactly
+that mistake; the setting is now labelled for what it costs to switch
+off rather than for what it contains.
 
 ### 110005 has no equivalent here
 
 "20 attacks from one source in a minute" was a 4.x `frequency` /
 `timeframe` rule. Sigma in 5.0 has no direct equivalent, and the
-documented route is an indexer **Alerting monitor** rather than a rule.
-We have not shipped one, because the index name and mapping are yours
-rather than ours. The shape is a count aggregation over a one-minute
-window, grouped by `source_ip`, filtered to `product: rpm-improved` and
-`event: attack`.
-
-Tell us your index name and we will write it.
+documented route is an indexer **Alerting monitor**. The shape is a
+count aggregation over a one-minute window, grouped by `source.ip`,
+filtered to `event.module: rpm-improved` and
+`event.dataset: rpm-improved.waf`.
 
 ## Validating it
 
 In this order, because each step proves the one before:
 
-1. Press **Test** in RPM. It should report the line was written.
+1. Press **Test** in RPM. It reports the line was written, or says why
+   it could not.
 2. `tail -1` the file on the proxy host — the event should be there.
 3. Confirm the agent is connected on the manager.
-4. **Query the indexer for `product: "rpm-improved"`.** This is the
-   only step that proves anything: steps 1–3 can all pass while the
-   event is discarded for want of a decoder.
+4. **Query the indexer for `event.module: "rpm-improved"`.**
 
-If step 4 is empty while 1–3 pass, the decoder is the thing to look at,
-and nothing will be logged to tell you so.
+Step 4 is the only one that proves anything: 1–3 can all pass while
+the event is discarded for want of a decoder, and nothing is logged to
+say so.
+
+Query `event.module`, not `product` — `product` is not a permitted
+path, so a query for it cannot match even when everything works. The
+index is `wazuh-events-v5-<category>`, and the category comes from the
+decoder, so the first event that lands tells you the index name and
+proves delivery in the same step.

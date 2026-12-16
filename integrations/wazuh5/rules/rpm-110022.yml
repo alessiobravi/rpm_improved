@@ -6,15 +6,15 @@ description: |
     
     Includes the WAF fail mode, the global allowlist and the trusted proxies.
 references:
-    - https://github.com/alessiobravi/rpm_improved/blob/main/docs/SIEM.md
+    - https://github.com/alessiobravi/rpm_improved/blob/main/integrations/wazuh5/README.md
 author: RPM Improved
 date: 2026-12-16
 logsource:
     product: rpm-improved
 detection:
     selection:
-        event: 'audit'
-        action: 'settings.save'
+        event.dataset: 'rpm-improved.audit'
+        event.action: 'settings.save'
     condition: selection
 falsepositives:
     - Deliberate testing against a protected site
