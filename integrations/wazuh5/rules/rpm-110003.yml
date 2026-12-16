@@ -2,9 +2,11 @@ title: "RPM Improved: attack detected but NOT blocked"
 id: 6c4c9549-b6ca-5c30-80c8-63a5f1211c2a
 status: experimental
 description: |
-    An attack was recognised and allowed through.
-    
+    An attack the engine was confident about was recognised and allowed through.
+
     The request reached the backend. Either the site is deliberately in detect-only mode, or protection was weakened -- see 110021.
+
+    High and critical only. In detect mode the engine rates ordinary traffic Medium and says so on every request; without this floor the rule fired on all of it, at high severity. Measured on a two-node lab over three minutes: 48 medium detections, 960 an hour, all of them one site's own API traffic and none of them an attack.
 references:
     - https://github.com/alessiobravi/rpm_improved/blob/main/integrations/wazuh5/README.md
 author: RPM Improved
@@ -15,6 +17,13 @@ detection:
     selection:
         event.dataset: 'rpm-improved.waf'
         event.action: 'detected'
+        # 7 is High and 9 is Critical. A list, not a |gte modifier:
+        # our mapping emits only 1/3/5/7/9, so naming the two is
+        # exact, and it does not rest on modifier support in 5.0 that
+        # neither side has verified.
+        event.severity:
+            - 7
+            - 9
     condition: selection
 falsepositives:
     - Deliberate testing against a protected site
