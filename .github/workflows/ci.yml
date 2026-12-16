@@ -286,6 +286,65 @@ jobs:
           grep -q "RPM Improved" /tmp/site.html
           echo "the panel is served through its own proxy"
 
+      # Settings are written as one whole object, so saving one of them
+      # used to send the other fourteen empty and the save believed it.
+      # The nullable columns are coalesced in SQL, but the four plain
+      # values cannot be defended there -- a missing key and a
+      # deliberate zero are the same int, the same empty string, the
+      # same nil slice -- and two of those four are the global
+      # allowlist and the trusted proxies, which silently disarm every
+      # address rule, country rule and ban when cleared.
+      #
+      # Checked here rather than in a unit test because the defect was
+      # in the handler, not in any function a unit test reaches: the
+      # Go test next to it can only prove what encoding/json does, and
+      # would still pass if the handler went back to decoding into a
+      # zero value. This step would not.
+      - name: saving one setting does not clear the others
+        run: |
+          set -eu
+          B=http://127.0.0.1:81/api/v1
+          J='-b /tmp/j -H X-RPM-CSRF:1 -H Content-Type:application/json'
+
+          curl -fsS $J -X PUT "$B/settings" --data '{
+            "global_allowlist": ["203.0.113.0/24"],
+            "trusted_proxies": ["192.0.2.1/32"],
+            "waf_fail_open_ms": 750,
+            "waf_fail_mode": "open",
+            "siem_audit": true
+          }' >/dev/null
+          echo "five settings saved"
+
+          # One field, the way an API caller reasonably sends it.
+          curl -fsS $J -X PUT "$B/settings" --data '{"waf_fail_mode":"closed"}' >/dev/null
+          curl -fsS $J "$B/settings" -o /tmp/settings.json
+          cat /tmp/settings.json
+          python3 - <<'CHECK'
+          import json
+          s = json.load(open('/tmp/settings.json'))
+          want = {
+              'global_allowlist': ['203.0.113.0/24'],
+              'trusted_proxies': ['192.0.2.1/32'],
+              'waf_fail_open_ms': 750,
+              'siem_audit': True,
+              'waf_fail_mode': 'closed',   # the one that was sent
+          }
+          bad = {k: (v, s.get(k)) for k, v in want.items() if s.get(k) != v}
+          assert not bad, f"saving waf_fail_mode changed settings nobody sent: {bad}"
+          print('the other four survived')
+          CHECK
+
+          # And the other half: an explicit empty list must still empty it.
+          curl -fsS $J -X PUT "$B/settings" --data '{"global_allowlist":[]}' >/dev/null
+          curl -fsS $J "$B/settings" -o /tmp/settings2.json
+          python3 - <<'CHECK'
+          import json
+          s = json.load(open('/tmp/settings2.json'))
+          assert not s.get('global_allowlist'),               f"an explicit empty allowlist was ignored: {s.get('global_allowlist')}"
+          assert s.get('trusted_proxies') == ['192.0.2.1/32'],               f"emptying the allowlist also cleared the proxies: {s.get('trusted_proxies')}"
+          print('an explicit empty list is still obeyed')
+          CHECK
+
       - name: what it logged, if it failed
         if: failure()
         run: cd deploy && docker compose logs --tail 60

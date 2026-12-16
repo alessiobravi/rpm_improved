@@ -6,7 +6,8 @@
 # Nothing is asserted that was not received.
 set -eu
 
-PW="${1:?usage: siem-smoke.sh <panel-password>}"
+PW="${1:?usage: siem-smoke.sh <panel-password> [panel-email]}"
+EMAIL="${2:-owner@example.net}"
 cd /root/rpm-improved
 B=http://127.0.0.1:81/api/v1
 J=/tmp/siem.jar
@@ -30,24 +31,20 @@ echo "  sink listening on $NET:514/udp"
 rm -f "$J"
 curl -fsS -c "$J" -o /dev/null -X POST "$B/auth/login" \
   -H 'Content-Type: application/json' -H 'X-RPM-CSRF: 1' \
-  --data "{\"email\":\"alessio@bravi.org\",\"password\":$(printf '%s' "$PW" | sed 's/.*/"&"/')}"
+  --data "{\"email\":$(printf '%s' "$EMAIL" | sed 's/.*/"&"/'),\"password\":$(printf '%s' "$PW" | sed 's/.*/"&"/')}"
 
 echo "=== pointing the panel at the sink ==="
-curl -fsS -b "$J" "$B/settings" -o /tmp/set.json
-python3 - <<'PY'
-import json
-d = json.load(open('/tmp/set.json'))
-keep = ['global_allowlist','trusted_proxies','geoip_database','geoip_sha256',
-        'waf_fail_open_ms','waf_fail_mode','status_page_enabled','status_page_title',
-        'acme_enabled','acme_email','acme_directory']
-o = {k: d.get(k) for k in keep}
-o['geoip_updated_at'] = None
-o.update({'siem_enabled': True, 'siem_host': 'siem-sink', 'siem_port': 514,
-          'siem_protocol': 'udp', 'siem_audit': True})
-json.dump(o, open('/tmp/setn.json', 'w'))
-PY
+# Five fields, not fifteen. This used to read the whole object back and
+# re-send eleven settings it did not care about, because a save cleared
+# everything it left out -- a workaround in a test script for a bug in
+# the product. The handler now decodes onto the stored row, so a
+# partial save is a partial save, and this is one of the things the
+# script is proving.
 curl -fsS -b "$J" -H 'X-RPM-CSRF: 1' -H 'Content-Type: application/json' \
-  -X PUT "$B/settings" --data-binary @/tmp/setn.json -o /dev/null
+  -X PUT "$B/settings" -o /dev/null --data '{
+    "siem_enabled": true, "siem_host": "siem-sink", "siem_port": 514,
+    "siem_protocol": "udp", "siem_audit": true
+  }'
 echo "  saved"
 
 echo "=== the test button's endpoint ==="

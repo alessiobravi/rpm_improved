@@ -38,10 +38,22 @@ left for you to find.
   They now travel under their own kind. Still forwarded: they are
   evidence the inspection path on that node is alive.
 
-- **Saving one setting no longer clears the others.** The settings are
-  nullable pointers, and a field the caller did not mention was being
-  written as "set this to nothing" — so saving the WAF failure mode
-  switched SIEM forwarding off, silently. Eleven settings were affected.
+- **Saving one setting no longer clears the others.** Settings are
+  written as one whole object, so a caller that wanted to change one of
+  them sent the other fourteen empty — and the save believed it. Saving
+  the WAF failure mode switched SIEM forwarding off, silently.
+
+  Eleven of the fifteen are nullable and are now coalesced in SQL. The
+  other four cannot be defended there, because a missing JSON key and a
+  deliberate zero arrive as the same int, the same empty string, the
+  same nil slice; two of those four are the global allowlist and the
+  trusted proxies, and clearing those turns every address rule, country
+  rule and ban into a suggestion. The request is now decoded on top of
+  the stored row instead of into a blank one, which covers all fifteen.
+  An explicitly empty list still empties the setting: "leave it alone"
+  and "empty it" are different requests, and only the second is written
+  as `[]`.
+
   The panel sends the whole object, so it only ever bit API callers and
   anyone saving a single field.
 

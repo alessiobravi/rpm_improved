@@ -4,7 +4,6 @@ import (
 	"net/http"
 
 	"github.com/alessiobravi/rpm_improved/core/internal/auth"
-	"github.com/alessiobravi/rpm_improved/core/internal/store"
 )
 
 func (a *API) settingsRoutes(mux *http.ServeMux) {
@@ -37,12 +36,31 @@ func (a *API) putSettings(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
-	var in store.TenantSettings
-	if err := decode(r, &in); err != nil {
+	// Decoded ON TOP of what is already stored, not into a zero value.
+	// Every field here is a whole-object write, so a caller that sent
+	// one setting used to send fifteen -- fourteen of them empty --
+	// and the save cleared the lot. The storage layer coalesces the
+	// nullable ones, but the four that are plain values cannot be
+	// defended there: a missing JSON key and a deliberate zero arrive
+	// as the same int, the same empty string, the same nil slice. Two
+	// of those four are the global allowlist and the trusted proxies,
+	// which this function's own comment calls the most consequential
+	// settings in the product, and clearing them silently disarms
+	// every address rule, country rule and ban at once.
+	//
+	// encoding/json only assigns the keys a document contains, so
+	// starting from the current row is the whole fix, for all fifteen,
+	// without a per-field merge to keep in step with the struct.
+	in, err := a.Svc.Store.Settings(r.Context(), tid)
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	if err := decode(r, in); err != nil {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
-	if err := a.Svc.Store.SaveSettings(r.Context(), tid, in); err != nil {
+	if err := a.Svc.Store.SaveSettings(r.Context(), tid, *in); err != nil {
 		fail(w, status(err), err)
 		return
 	}
