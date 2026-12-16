@@ -90,6 +90,20 @@ normalize:
   # event.severity is a long. Ours is a word, so it is mapped rather
   # than cast -- a cast would silently produce 0 and every attack
   # would look equally unimportant.
+  #
+  # Info is the engine's lowest rating and it is emitted in normal
+  # operation, so it needs a branch like any other. It was missing,
+  # and an unmapped word produces no field at all -- which on 5.0 is
+  # indistinguishable from the decoder never having run. 1 rather than
+  # 0: it sorts below Low and it is a positive assertion that the
+  # decoder ran and the engine rated the event informational.
+  #
+  # These five words are open-appsec's vocabulary, not ours -- the
+  # control plane passes eventSeverity through untouched. log.level
+  # below carries the raw word unconditionally, so a value we have not
+  # mapped is VISIBLE: log.level present with no event.severity beside
+  # it. If one ever shows up that way, tell us the word and we will
+  # add it.
   - check: $_rpm.severity == "Critical"
     map:
       - event.severity: 9
@@ -102,12 +116,21 @@ normalize:
   - check: $_rpm.severity == "Low"
     map:
       - event.severity: 3
+  - check: $_rpm.severity == "Info"
+    map:
+      - event.severity: 1
 
   # threat.indicator.confidence is typed short, so the same treatment
-  # on the same scale. Mapping a word into a numeric field is the trap
-  # we had just caught for severity and then walked into one line
-  # below it; the scales match so the two can be read together.
-  - check: $_rpm.confidence == "Critical"
+  # on the same scale.
+  #
+  # A DIFFERENT vocabulary from severity, which is the trap this block
+  # fell into: it was copied from the severity block above and the
+  # words came with it. Confidence tops out at "Very High" and is
+  # never "Critical", so the highest branch was dead and the engine's
+  # most certain detections arrived with no confidence at all -- while
+  # a merely High one carried 7. Anyone ranking by this field read the
+  # most confident detections as the least.
+  - check: $_rpm.confidence == "Very High"
     map:
       - threat.indicator.confidence: 9
   - check: $_rpm.confidence == "High"
@@ -141,6 +164,40 @@ normalize:
       - event.reason: $_rpm.object_type
       - event.reason: concat($event.reason, " ", $_rpm.object_id)
       - event.reason: concat($event.reason, " ", $_rpm.detail)
+
+  # ---------------------------------------------------------------
+  # Our own health probe.
+  #
+  # The control plane asks each node every two minutes whether it is
+  # alive, over a loopback listener. open-appsec inspects that request
+  # like any other and rates it Info, so it arrives here as a genuine
+  # engine event -- it is simply not an attack on anything.
+  #
+  # It is a dataset of its own rather than rpm-improved.waf, because
+  # on the waf dataset it matched 110003 "attack detected but NOT
+  # blocked" at level high, with no severity floor to stop it: 720
+  # high-severity findings a day on a two-node fleet, all of them our
+  # own plumbing. The same shape of noise as 110021 on host.update,
+  # on the rule that says protection has failed.
+  #
+  # Delivered rather than dropped. It is evidence the inspection path
+  # is alive on that node, and separating it costs nothing; silently
+  # discarding events is the failure mode this whole integration is
+  # written against.
+  # ---------------------------------------------------------------
+  - check: $_rpm.event == "probe"
+    map:
+      - event.kind: event
+      - event.category: array_append(configuration)
+      - event.dataset: rpm-improved.probe
+      - event.action: health-probe
+      - event.outcome: success
+      - event.severity: 1
+      - event.id: $_rpm.event_id
+      - source.ip: $_rpm.source_ip
+      - url.path: $_rpm.uri
+      - http.request.method: $_rpm.method
+      - log.level: $_rpm.severity
 
   # ---------------------------------------------------------------
   # The forwarding test, so a pipeline can be proven end to end.
