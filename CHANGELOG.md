@@ -7,6 +7,58 @@ while it is below 1.0: the interface may still change between minor
 versions, and anything that does will be said here plainly rather than
 left for you to find.
 
+## Unreleased
+
+- **Wazuh 5.0 is supported, over a transport that exists.** 5.0 removed
+  the syslog receiver outright, so every installation pointed at a 5.0
+  manager on port 514 was talking to nothing. Events can now be written
+  to a file — one JSON object per line, no syslog header, rolled at
+  64 MB keeping one generation — for a Wazuh agent on the proxy host to
+  read and ship over mutual TLS. Independent of the network sink; an
+  installation can do either or both. Set it under **Settings → SIEM and
+  XDR forwarding**, and press **Test**.
+
+  `integrations/wazuh5/` holds a decoder mapping every field to a Wazuh
+  Common Schema path, nine Sigma rules, and `sample-events.json` taken
+  from a running installation. The 4.x XML in `integrations/wazuh/` is
+  unchanged and still works.
+
+  5.0 discards an event that matches no decoder **silently** — no error,
+  no warning, no dead-letter queue — so a broken integration produces a
+  perfectly healthy looking pipeline. The README says how to prove
+  delivery rather than assume it.
+
+- **Our own health probe is no longer reported as an attack.** The
+  control plane asks each node whether it is alive over a loopback
+  listener; open-appsec inspects that request like any other and rates
+  it `Info`. The panel has always hidden these and kept them out of the
+  attack tallies, but the SIEM feed sent them on as ordinary attacks —
+  where a collector's rules for "an attack was detected and not blocked"
+  and "aimed at the bare address" both matched, continuously, forever.
+  They now travel under their own kind. Still forwarded: they are
+  evidence the inspection path on that node is alive.
+
+- **Saving one setting no longer clears the others.** The settings are
+  nullable pointers, and a field the caller did not mention was being
+  written as "set this to nothing" — so saving the WAF failure mode
+  switched SIEM forwarding off, silently. Eleven settings were affected.
+  The panel sends the whole object, so it only ever bit API callers and
+  anyone saving a single field.
+
+- **Severity `Info` is a rating, not a gap.** It used to fall into the
+  same bucket as an event whose severity was never recorded, so the two
+  could not be told apart or filtered for.
+
+- **The event file is confined.** Its path is an operator setting, and
+  an operator setting that becomes an arbitrary file write is a
+  privilege escalation for anyone who reaches the panel. It is now a
+  filename directly under `/var/log/rpm`, which is where the volume is
+  mounted; a subdirectory or a `..`-escape is refused with a reason
+  rather than quietly relocated. A file moved or removed underneath the
+  process — logrotate without `copytruncate`, an operator tidying up —
+  is now noticed instead of being written into an unlinked inode
+  forever.
+
 ## v0.7.8 — 2026-12-16
 
 - **Geolocation works without a signup form.** DB-IP's free country
