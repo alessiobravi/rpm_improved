@@ -132,6 +132,14 @@ Attacks placed by the address they came from, with the feed underneath. Anything
 - **Grouped per source** — One country lookup per scanner, not one per request it sent.
 - **Refused and recorded kept apart** — The headline separates them, because a large number of recorded attacks is not protection.
 
+- **It keeps up on its own** — The map and the attack list refresh every five seconds
+  while you watch, with a button to stop them if you would rather they held still.
+- **Click any address** — A panel opens with what this installation has seen from it
+  beside the registry record: owner, netblock, AS and where to report abuse. It asks
+  the registries directly rather than a lookup service, so nobody builds a list of the
+  addresses you investigate. See [the country database](GEOIP.md) and
+  [what leaves](SECURITY.md#what-leaves-the-installation).
+
 ---
 
 ## Where your own fleet is

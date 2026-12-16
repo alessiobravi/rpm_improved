@@ -1,9 +1,9 @@
 # Endpoint reference
 
-Generated from the route table by `scripts/gen-docs.py` on 2026-12-12.
+Generated from the route table by `scripts/gen-docs.py` on 2026-12-16.
 Do not edit by hand: re-run the script instead.
 
-209 routes across 56 groups. Everything under `/api/v1`
+213 routes across 59 groups. Everything under `/api/v1`
 needs a session that has cleared its second factor, or a bearer token
 with the right scope, **except** the handful marked **public** — each
 exists to work for somebody who cannot sign in, and each is off unless
@@ -27,6 +27,12 @@ Narrative, worked examples and the authentication model are in
 | `POST` | `/api/v1/access-lists` | `createAccessList` |  |
 | `DELETE` | `/api/v1/access-lists/{id}` | `deleteAccessList` |  |
 | `PUT` | `/api/v1/access-lists/{id}` | `updateAccessList` |  |
+
+## address
+
+| Method | Path | Handler | |
+|---|---|---|---|
+| `GET` | `/api/v1/address` | `addressReport` |  |
 
 ## alerts
 
@@ -406,6 +412,19 @@ Narrative, worked examples and the authentication model are in
 |---|---|---|---|
 | `GET` | `/api/v1/settings` | `getSettings` |  |
 | `PUT` | `/api/v1/settings` | `putSettings` |  |
+
+## siem
+
+| Method | Path | Handler | |
+|---|---|---|---|
+| `POST` | `/api/v1/siem/test` | `siemTest` |  |
+
+## sources
+
+| Method | Path | Handler | |
+|---|---|---|---|
+| `POST` | `/api/v1/sources/allow` | `sourceAllow` |  |
+| `POST` | `/api/v1/sources/ban` | `sourceBan` |  |
 
 ## stats
 

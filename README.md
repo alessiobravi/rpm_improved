@@ -185,6 +185,8 @@ travels that way, so a frontend behind NAT cannot join a fleet yet.
 | [Adding a proxy frontend](docs/FRONTENDS.md) | what happens when you add one, what the machine needs, what each refusal means |
 | [What it does, in detail](docs/FEATURES.md) | the long version of the list above, and what is proven |
 | [Protection](docs/PROTECTION.md) | what inspects a request, the inspection window, skip paths, exemptions, feeding CrowdSec |
+| [SIEM and XDR](docs/SIEM.md) | forwarding events to Wazuh or any syslog collector, and letting it act |
+| [The country database](docs/GEOIP.md) | where it comes from, keeping it current, and what each feed costs |
 | [Security](docs/SECURITY.md) | what is stored, what leaves the installation, how each part behaves and where it is heading |
 | [API](docs/API.md) | authentication, worked examples, bringing your own front end |
 | [Endpoints](docs/ENDPOINTS.md) · [Environment](docs/ENVIRONMENT.md) | generated from the source: 209 routes, 67 variables |

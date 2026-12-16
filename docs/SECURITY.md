@@ -41,8 +41,25 @@ Nothing routine. Every outbound call is one an operator configured.
   is one click away behind a sign-in.
 - **CrowdSec** receives addresses the operator bans, because that is
   what a ban is.
-- **MaxMind** receives the licence key when fetching a database. It is
-  told nothing about traffic.
+- **The country database** is fetched from whichever feed is selected.
+  DB-IP, the default, is a plain download and carries no account and no
+  identifier. MaxMind receives the licence key. CrowdSec's copy is
+  already on the host and nothing is fetched at all. None of them is
+  told anything about traffic.
+- **WHOIS** is the one place a visitor's address leaves, and only when
+  somebody clicks it. Looking up an attacker sends that address to
+  IANA and then to the registry holding the range — which is what
+  asking a registry means. Nothing else goes with it: not the site it
+  hit, not what it did, not who asked.
+
+  This is why it speaks the protocol on port 43 rather than calling a
+  lookup service. Such a service would see every address an operator
+  investigates, in order, with timestamps, which is an incident history
+  and worth more than the answers it returns. Answers are cached for a
+  week, so repeat views of the same address ask nobody. An address in a
+  private range is never sent, because no registry has a record of one
+  and the query would only disclose how this installation numbers its
+  own network.
 - **Blocklist sources** are fetched with a plain `User-Agent` of
   `rpm-improved`. No query, no identifier.
 - **Backend probes** request the site's own health URL.

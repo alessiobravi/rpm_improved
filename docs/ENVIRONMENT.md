@@ -1,7 +1,15 @@
 # Environment reference
 
 Generated from `core/internal/config/config.go` by
-`scripts/gen-docs.py` on 2026-12-12. Do not edit by hand.
+`scripts/gen-docs.py` on 2026-12-16. Do not edit by hand.
+
+Some of these are now **also settings in the panel**, under Settings:
+the status page, ACME (whether it is on, the account e-mail, the
+directory URL) and the WAF fail mode. Where a panel setting has been
+given a value it wins, and the variable below is the default used until
+it is. Setting one of those variables on an installation whose panel
+setting is already set will appear to do nothing — change it in the
+panel instead.
 
 67 variables. A blank default means the feature is off until
 the variable is set.

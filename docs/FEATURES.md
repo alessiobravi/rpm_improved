@@ -113,6 +113,44 @@ clean and is half the size. The cost is an `alpine:edge` base, so a rebuild
 is not reproducible across time; the Debian build is kept beside it for
 anyone who would rather have a stable channel.
 
+### Knowing who is attacking you
+
+Every attack carries the country it came from — flag and name, in the
+lists and not only on the map. It is resolved when the row is served,
+so it answers for events recorded before a database was ever loaded.
+
+Clicking any source address opens a panel with both halves of the
+question. What this installation has seen from it: how many events, how
+many blocked, first and last, how many sites, and what they mostly
+tried. And what the registry says: owner, netblock, AS, and the address
+to report abuse to, with the whole record underneath.
+
+It speaks WHOIS on port 43 rather than calling a lookup service, which
+would otherwise see every address you investigate — an incident history
+worth more than the answers it returns. Answers are cached for a week,
+because the registries rate-limit hard and registration data moves on
+the order of years. [What this sends](SECURITY.md#what-leaves-the-installation)
+· [The country database](GEOIP.md)
+
+### The screens keep up on their own
+
+The attack map and the attack list refresh every five seconds while you
+are watching them, with a button to stop if you would rather they held
+still. Watching an attack unfold should not mean pressing reload.
+
+### Uptime measured from where a visitor stands
+
+A probe from the control plane answers "could I reach this backend just
+then", and the control plane is not on the network a proxied backend
+usually lives on — so for many backends that probe answers permanently
+"down" while the site serves perfectly, and that figure reaches the
+public status page.
+
+The proxy now counts what each request's backend actually did, and
+where both signals exist the real one wins. Each figure says which it
+is. A probe that cannot see a backend records "unknown" rather than
+"down": it opens no outage and reaches no status page.
+
 ---
 
 ## How it is wired

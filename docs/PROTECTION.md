@@ -11,8 +11,10 @@
 ### When the engine lets something through
 
 open-appsec fails open by design: if a verdict does not arrive in time,
-the request is passed. That is its default and it is not ours to
-remove, but it is worth knowing when it happens.
+the request is passed. **This installation changes that** — see below —
+but the conditions that trigger it are the engine's own, and they are
+worth knowing whichever mode you run in, because they are the moments
+when inspection is not happening.
 
 | | |
 |---|---|
