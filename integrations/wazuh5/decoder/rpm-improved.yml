@@ -4,14 +4,15 @@
 # 5.0 the index is a closed allow-list, so a document carrying our raw
 # field names is REJECTED, not merely unmatched.
 #
-# Validate with logtest before promoting. We cannot run a 5.0 manager
-# here, so treat the WCS paths below as proposed-and-checkable rather
-# than verified: each one is standard ECS, but only your allow-list
-# can confirm it is among the 2315 permitted paths.
+# Syntax follows the shipped decoders rather than the 4.x habits:
+# parse|<field>, array_append() for list fields, and a check that only
+# touches what exists at the stage it runs in.
 #
-#     echo '<one line from events.json>' | wazuh-logtest
-#
-# Anything logtest rejects, tell us and we will change it here.
+# There is no logtest and no Content Manager API in 5.0, so this
+# cannot be statically validated anywhere outside a live manager. It
+# is written to be loaded and tested against a real event, and
+# sample-events.json beside this file holds one of every shape for
+# exactly that.
 
 name: decoder/rpm-improved/0
 
@@ -30,26 +31,27 @@ metadata:
 parents:
   - decoder/integrations/0
 
-# Only our events. The agent may read other files through the same
-# pipeline, and a decoder that accepts anything JSON would claim them.
-check: $event.original.product == "rpm-improved"
-
-parse:
-  - event.original: <_rpm/json>
+# No check here. At this stage event.original is still a raw string,
+# so there is nothing to dereference: a test on event.original.product
+# cannot resolve. The parse below fails on anything that is not our
+# JSON, and the per-event blocks then key off a field that exists.
+parse|event.original:
+  - <_rpm/json>
 
 normalize:
   # ---------------------------------------------------------------
-  # Common to every event.
-  #
-  # event.module is how a vendor integration is named in ECS, and is
-  # what replaces our old "product" field. It is also the selector the
-  # Sigma rules match on and the thing to query when proving delivery:
-  # "product: rpm-improved" cannot work, because product is not a
-  # permitted path.
+  # Ours, and only ours. Checked after the parse, because only now is
+  # there a structure to look inside.
   # ---------------------------------------------------------------
-  - map:
+  - check: $_rpm.product == "rpm-improved"
+    map:
       - event.module: rpm-improved
       - event.provider: $_rpm.actor_kind
+      # Every event carries one. A data stream requires a timestamp
+      # and rejects the document without it, and the producer now
+      # fills it in for events it assembles itself -- the test event
+      # used to go without, which made the one event meant to prove
+      # the pipeline the one most likely to be refused by it.
       - '@timestamp': $_rpm.at
 
   # ---------------------------------------------------------------
@@ -58,7 +60,7 @@ normalize:
   - check: $_rpm.event == "attack"
     map:
       - event.kind: alert
-      - event.category: [intrusion_detection]
+      - event.category: array_append(intrusion_detection)
       - event.dataset: rpm-improved.waf
       - event.id: $_rpm.event_id
       - source.ip: $_rpm.source_ip
@@ -70,10 +72,8 @@ normalize:
       - rule.ruleset: $_rpm.practice
       - rule.description: $_rpm.matched
       - event.risk_score: $_rpm.threat_level
-      # The word, kept readable. event.severity is typed long, so the
-      # number goes there and the original stays here.
+      # log.level is keyword, so the word belongs here.
       - log.level: $_rpm.severity
-      - threat.indicator.confidence: $_rpm.confidence
 
   # Prevent means the request was refused; Detect means it was
   # recognised and allowed through. Two different outcomes, and the
@@ -103,6 +103,23 @@ normalize:
     map:
       - event.severity: 3
 
+  # threat.indicator.confidence is typed short, so the same treatment
+  # on the same scale. Mapping a word into a numeric field is the trap
+  # we had just caught for severity and then walked into one line
+  # below it; the scales match so the two can be read together.
+  - check: $_rpm.confidence == "Critical"
+    map:
+      - threat.indicator.confidence: 9
+  - check: $_rpm.confidence == "High"
+    map:
+      - threat.indicator.confidence: 7
+  - check: $_rpm.confidence == "Medium"
+    map:
+      - threat.indicator.confidence: 5
+  - check: $_rpm.confidence == "Low"
+    map:
+      - threat.indicator.confidence: 3
+
   # ---------------------------------------------------------------
   # Administrator actions.
   #
@@ -112,12 +129,18 @@ normalize:
   - check: $_rpm.event == "audit"
     map:
       - event.kind: event
-      - event.category: [configuration]
+      - event.category: array_append(configuration)
       - event.dataset: rpm-improved.audit
       - event.action: $_rpm.action
       - event.outcome: success
-      - user.name: $_rpm.actor
       - event.severity: 3
+      - user.name: $_rpm.actor
+      # Which host or profile was changed, and any free text with it.
+      # event.reason is keyword and takes all three, so no template
+      # extension is needed.
+      - event.reason: $_rpm.object_type
+      - event.reason: concat($event.reason, " ", $_rpm.object_id)
+      - event.reason: concat($event.reason, " ", $_rpm.detail)
 
   # ---------------------------------------------------------------
   # The forwarding test, so a pipeline can be proven end to end.
@@ -125,8 +148,9 @@ normalize:
   - check: $_rpm.event == "test"
     map:
       - event.kind: event
-      - event.category: [configuration]
+      - event.category: array_append(configuration)
       - event.dataset: rpm-improved.test
       - event.action: forwarding-test
       - event.outcome: success
       - event.severity: 1
+      - event.reason: $_rpm.detail

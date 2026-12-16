@@ -185,12 +185,20 @@ filtered to `event.module: rpm-improved` and
 
 ## Validating it
 
-In this order, because each step proves the one before:
+**There is no `wazuh-logtest` and no Content Manager API in 5.0**, so
+static validation is exhausted. The only way to test the decoder is to
+load it and push a real event through. `sample-events.json` beside
+this file holds one line of every shape — a blocked attack, a detected
+attack, an administrator action and the forwarding test — taken from a
+running installation rather than written by hand, so it is exactly
+what the agent will deliver.
 
-1. Press **Test** in RPM. It reports the line was written, or says why
-   it could not.
-2. `tail -1` the file on the proxy host — the event should be there.
-3. Confirm the agent is connected on the manager.
+That inverts the obvious order: the enrolment has to come first,
+because nothing else can be checked without it.
+
+1. Enrol the agent on the proxy host and confirm it is connected.
+2. Load the decoder and the rules.
+3. Feed `sample-events.json` through, or press **Test** in RPM.
 4. **Query the indexer for `event.module: "rpm-improved"`.**
 
 Step 4 is the only one that proves anything: 1–3 can all pass while
@@ -200,5 +208,5 @@ say so.
 Query `event.module`, not `product` — `product` is not a permitted
 path, so a query for it cannot match even when everything works. The
 index is `wazuh-events-v5-<category>`, and the category comes from the
-decoder, so the first event that lands tells you the index name and
-proves delivery in the same step.
+decoder, so the first event that lands names the index and proves
+delivery in the same step.

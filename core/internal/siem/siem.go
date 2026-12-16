@@ -162,6 +162,15 @@ func (f *Forwarder) queue(kind string, fields map[string]any) {
 	}
 	out["event"] = kind
 	out["product"] = "rpm-improved"
+	// Every event carries a time, including the ones assembled here
+	// rather than copied from a record. A collector that writes into
+	// a data stream requires a timestamp and rejects the document
+	// without one -- so an event missing it is not merely untidy, it
+	// is discarded, and the test event is the one that most needs to
+	// arrive.
+	if _, ok := out["at"]; !ok {
+		out["at"] = time.Now().UTC().Format(time.RFC3339)
+	}
 
 	body, err := json.Marshal(out)
 	if err != nil {
@@ -268,8 +277,12 @@ func (f *Forwarder) Check(s Settings) error {
 		f.mu.Lock()
 		prev := f.set
 		f.set = s
-		f.writeFile([]byte(`{"event":"test","product":"rpm-improved",` +
-			`"detail":"forwarding test from RPM Improved"}`))
+		probe, _ := json.Marshal(map[string]any{
+			"event": "test", "product": "rpm-improved",
+			"at":     time.Now().UTC().Format(time.RFC3339),
+			"detail": "forwarding test from RPM Improved",
+		})
+		f.writeFile(probe)
 		ok := f.file != nil
 		f.set = prev
 		if f.file != nil {
@@ -291,7 +304,8 @@ func (f *Forwarder) Check(s Settings) error {
 	defer c.Close()
 	body, _ := json.Marshal(map[string]any{
 		"event": "test", "product": "rpm-improved",
-		"message": "forwarding from RPM Improved is configured",
+		"at":     time.Now().UTC().Format(time.RFC3339),
+		"detail": "forwarding from RPM Improved is configured",
 	})
 	_ = c.SetWriteDeadline(time.Now().Add(5 * time.Second))
 	line := fmt.Sprintf("<134>%s rpm-improved: %s\n",
@@ -378,6 +392,22 @@ func (f *Forwarder) writeFile(body []byte) {
 		}
 		return
 	}
+	// Has the file we hold been replaced underneath us?
+	//
+	// Anything that moves or removes the file -- logrotate without
+	// copytruncate, an operator tidying up -- leaves this process
+	// writing happily into an unlinked inode that no collector will
+	// ever read. Nothing fails, nothing is logged, and the events are
+	// simply gone. Found by doing exactly that by hand.
+	//
+	// One stat per event is cheap next to losing the feed.
+	if f.file != nil {
+		if st, err := os.Stat(safe); err != nil {
+			f.rotated()
+		} else if fst, ferr := f.file.Stat(); ferr != nil || !os.SameFile(st, fst) {
+			f.rotated()
+		}
+	}
 	if f.file == nil || f.fileName != safe {
 		if f.file != nil {
 			_ = f.file.Close()
@@ -444,4 +474,15 @@ func (f *Forwarder) warnFile(msg string, err error) {
 		safe = "(rejected)"
 	}
 	f.Log.Warn(msg, "path", safe, "err", err)
+}
+
+// rotated drops the handle so the next write opens the file that is
+// actually at the path now.
+//
+// Caller holds f.mu.
+func (f *Forwarder) rotated() {
+	if f.file != nil {
+		_ = f.file.Close()
+	}
+	f.file, f.fileName, f.fileSize = nil, "", 0
 }

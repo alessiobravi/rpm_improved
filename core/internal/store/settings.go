@@ -155,16 +155,25 @@ func (s *Store) SaveSettings(ctx context.Context, tenant int64, in TenantSetting
 		  trusted_proxies=EXCLUDED.trusted_proxies,
 		  waf_fail_open_ms=EXCLUDED.waf_fail_open_ms,
 		  waf_fail_mode=EXCLUDED.waf_fail_mode,
-		  status_page_enabled=EXCLUDED.status_page_enabled,
-		  status_page_title=EXCLUDED.status_page_title,
-		  acme_enabled=EXCLUDED.acme_enabled,
-		  acme_email=EXCLUDED.acme_email,
-		  acme_directory=EXCLUDED.acme_directory,
-		  siem_enabled=EXCLUDED.siem_enabled,
-		  siem_host=EXCLUDED.siem_host,
-		  siem_port=EXCLUDED.siem_port,
-		  siem_protocol=EXCLUDED.siem_protocol,
-		  siem_audit=EXCLUDED.siem_audit, updated_at=now()`,
+		  -- coalesce, not assignment. These are nullable pointers: a
+		  -- field the caller did not mention arrives as NULL, and
+		  -- assigning it CLEARED a setting nobody had touched. Saving
+		  -- the WAF fail mode switched off SIEM forwarding, with
+		  -- nothing on screen and nothing in the log to say so.
+		  -- Absent now means "leave it alone", which is what every
+		  -- caller sending a partial object already meant.
+		  status_page_enabled=coalesce(EXCLUDED.status_page_enabled, tenant_setting.status_page_enabled),
+		  status_page_title=coalesce(EXCLUDED.status_page_title, tenant_setting.status_page_title),
+		  acme_enabled=coalesce(EXCLUDED.acme_enabled, tenant_setting.acme_enabled),
+		  acme_email=coalesce(EXCLUDED.acme_email, tenant_setting.acme_email),
+		  acme_directory=coalesce(EXCLUDED.acme_directory, tenant_setting.acme_directory),
+		  siem_enabled=coalesce(EXCLUDED.siem_enabled, tenant_setting.siem_enabled),
+		  siem_host=coalesce(EXCLUDED.siem_host, tenant_setting.siem_host),
+		  siem_port=coalesce(EXCLUDED.siem_port, tenant_setting.siem_port),
+		  siem_protocol=coalesce(EXCLUDED.siem_protocol, tenant_setting.siem_protocol),
+		  siem_audit=coalesce(EXCLUDED.siem_audit, tenant_setting.siem_audit),
+		  siem_file=coalesce(EXCLUDED.siem_file, tenant_setting.siem_file),
+		  updated_at=now()`,
 		tenant, allow, trusted, in.WAFFailOpenMS, mode,
 		in.StatusPageEnabled, in.StatusPageTitle,
 		in.ACMEEnabled, in.ACMEEmail, in.ACMEDirectory,
