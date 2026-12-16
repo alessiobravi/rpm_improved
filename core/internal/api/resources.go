@@ -912,6 +912,12 @@ func (a *API) siemTest(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
+	// Said here rather than discovered later: a path outside the
+	// permitted root is refused at the point the operator typed it.
+	if _, perr := siem.CleanEventFile(in.File); perr != nil {
+		fail(w, http.StatusBadRequest, perr)
+		return
+	}
 	cfg := siem.Settings{Enabled: true, Host: in.Host, Port: in.Port,
 		Protocol: in.Protocol, File: in.File}
 	if err := a.SIEM.Check(cfg); err != nil {

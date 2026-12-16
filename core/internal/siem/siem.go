@@ -32,6 +32,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -313,6 +314,43 @@ func (f *Forwarder) Check(s Settings) error {
 // in order to keep serving.
 const maxFileBytes = 64 << 20
 
+// EventFileRoot is the only directory events may be written to.
+//
+// The path is an operator setting, and an operator setting that
+// becomes an arbitrary file write is a privilege escalation waiting
+// for somebody who gets into the panel: a rendered configuration, a
+// bundle, an agent's script. Admin access is not a reason to hand out
+// a write primitive, least of all in a product whose job is to refuse
+// things.
+//
+// It is also where the volume is mounted, so confining it here costs
+// an operator nothing they would actually want.
+const EventFileRoot = "/var/log/rpm"
+
+// CleanEventFile returns the path to write to, or an error saying why
+// it will not be used.
+func CleanEventFile(p string) (string, error) {
+	p = strings.TrimSpace(p)
+	if p == "" {
+		return "", nil
+	}
+	if !filepath.IsAbs(p) {
+		return "", fmt.Errorf("the event file needs an absolute path, under %s", EventFileRoot)
+	}
+	// Clean resolves any ".." before the prefix is tested, so a path
+	// cannot climb out of the root by spelling.
+	c := filepath.Clean(p)
+	if c != filepath.Join(EventFileRoot, filepath.Base(c)) {
+		return "", fmt.Errorf("the event file must be directly under %s", EventFileRoot)
+	}
+	// A newline in a path would let whoever set it forge entries in
+	// this process's own log, which is evidence.
+	if strings.ContainsAny(c, "\n\r\x00") {
+		return "", fmt.Errorf("that path contains a control character")
+	}
+	return c, nil
+}
+
 // writeFile appends one event, as JSON and nothing else.
 //
 // No syslog header. The reader here is a collector agent configured
@@ -321,24 +359,31 @@ const maxFileBytes = 64 << 20
 //
 // Caller holds f.mu.
 func (f *Forwarder) writeFile(body []byte) {
-	if f.file == nil || f.fileName != f.set.File {
+	safe, perr := CleanEventFile(f.set.File)
+	if perr != nil || safe == "" {
+		if perr != nil {
+			f.warnFile("refusing the event file path", perr)
+		}
+		return
+	}
+	if f.file == nil || f.fileName != safe {
 		if f.file != nil {
 			_ = f.file.Close()
 			f.file = nil
 		}
-		if err := os.MkdirAll(filepath.Dir(f.set.File), 0o755); err != nil {
+		if err := os.MkdirAll(EventFileRoot, 0o755); err != nil {
 			f.warnFile("cannot create the directory for the event file", err)
 			return
 		}
 		// 0640: an agent reads this as root or in a group that can,
 		// and nothing else on the host has business reading a feed of
 		// which addresses attacked which sites.
-		fh, err := os.OpenFile(f.set.File, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o640)
+		fh, err := os.OpenFile(safe, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o640)
 		if err != nil {
 			f.warnFile("cannot open the event file", err)
 			return
 		}
-		f.file, f.fileName = fh, f.set.File
+		f.file, f.fileName = fh, safe
 		if st, serr := fh.Stat(); serr == nil {
 			f.fileSize = st.Size()
 		}
@@ -361,7 +406,7 @@ func (f *Forwarder) writeFile(body []byte) {
 		// proxy host runs out of disk.
 		_ = f.file.Close()
 		f.file = nil
-		if err := os.Rename(f.set.File, f.set.File+".1"); err != nil {
+		if err := os.Rename(safe, safe+".1"); err != nil {
 			f.warnFile("cannot roll over the event file", err)
 			return
 		}
@@ -379,5 +424,12 @@ func (f *Forwarder) warnFile(msg string, err error) {
 		return
 	}
 	f.lastWarn = time.Now()
-	f.Log.Warn(msg, "path", f.set.File, "err", err)
+	// The cleaned path, not the setting. The setting is whatever
+	// somebody typed and could carry newlines; this one has been
+	// through CleanEventFile and is a filename under a fixed root.
+	safe, _ := CleanEventFile(f.set.File)
+	if safe == "" {
+		safe = "(rejected)"
+	}
+	f.Log.Warn(msg, "path", safe, "err", err)
 }

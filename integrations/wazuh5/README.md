@@ -49,13 +49,19 @@ which on the host is:
 /var/lib/docker/volumes/rpm_events/_data/events.json
 ```
 
-To put it somewhere more ordinary, replace the volume with a bind
-mount in `compose.yaml`:
+To put it somewhere more ordinary on the host, replace the volume with
+a bind mount in `compose.yaml` — the path *inside* the container stays
+`/var/log/rpm`:
 
 ```yaml
     volumes:
       - /var/log/rpm-improved:/var/log/rpm
 ```
+
+The setting only accepts a filename directly under `/var/log/rpm`.
+An operator setting that became an arbitrary file write would be a
+privilege escalation for anyone who reached the panel, so the root is
+fixed and the volume is what decides where it lands on the host.
 
 The file is one JSON object per line with **no syslog header**, rolled
 over at 64 MB keeping one previous generation.
