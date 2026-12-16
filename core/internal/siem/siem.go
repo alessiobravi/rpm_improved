@@ -329,26 +329,38 @@ const EventFileRoot = "/var/log/rpm"
 
 // CleanEventFile returns the path to write to, or an error saying why
 // it will not be used.
+//
+// The returned path is built from a constant root and a bare
+// filename, never from the caller's string: whatever was typed, only
+// its last element survives, and it is joined to EventFileRoot. A
+// path that did not already name a file directly in that root is
+// refused rather than quietly relocated, so an operator who mistypes
+// is told, not silently redirected.
 func CleanEventFile(p string) (string, error) {
 	p = strings.TrimSpace(p)
 	if p == "" {
 		return "", nil
 	}
+	// A newline in a path would let whoever set it forge entries in
+	// this process's own log, which is evidence here.
+	if strings.ContainsAny(p, "\n\r\x00") {
+		return "", fmt.Errorf("that path contains a control character")
+	}
 	if !filepath.IsAbs(p) {
 		return "", fmt.Errorf("the event file needs an absolute path, under %s", EventFileRoot)
 	}
-	// Clean resolves any ".." before the prefix is tested, so a path
-	// cannot climb out of the root by spelling.
-	c := filepath.Clean(p)
-	if c != filepath.Join(EventFileRoot, filepath.Base(c)) {
+	name := filepath.Base(filepath.Clean(p))
+	if name == "." || name == ".." || name == string(filepath.Separator) {
+		return "", fmt.Errorf("the event file needs a filename, under %s", EventFileRoot)
+	}
+	// Built from the constant and the bare name. Then checked against
+	// what was asked for, so a subdirectory or an escape is refused
+	// rather than flattened into the root behind the operator's back.
+	out := filepath.Join(EventFileRoot, name)
+	if filepath.Clean(p) != out {
 		return "", fmt.Errorf("the event file must be directly under %s", EventFileRoot)
 	}
-	// A newline in a path would let whoever set it forge entries in
-	// this process's own log, which is evidence.
-	if strings.ContainsAny(c, "\n\r\x00") {
-		return "", fmt.Errorf("that path contains a control character")
-	}
-	return c, nil
+	return out, nil
 }
 
 // writeFile appends one event, as JSON and nothing else.

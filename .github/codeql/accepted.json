@@ -15,7 +15,8 @@
       "rule": "go/log-injection",
       "files": [
         "proxy/agent/internal/server/server.go",
-        "core/internal/api/api.go"
+        "core/internal/api/api.go",
+        "core/internal/siem/siem.go"
       ],
       "reason": "Both loggers are slog.NewJSONHandler (core/cmd/rpm-core/main.go:330, proxy/agent/cmd/reload-agent/main.go:47). JSON encoding escapes CR and LF inside the string, so a user-chosen path or error cannot start a second log line. Verified by running the flagged call shape through that handler: the forged entry came out as one escaped field on one line."
     },
@@ -71,6 +72,13 @@
         "core/internal/api/nodes.go"
       ],
       "reason": "Enrolling a proxy frontend. The control plane fetches the agent address an operator types when adding or testing one; the request is issued in nodeclient, which is where the rule reports it. Reaching an operator-supplied address IS the feature -- a fleet is mostly private addresses, so refusing RFC1918 would refuse most real deployments. What is refused instead is link-local (169.254.0.0/16 and fe80::/10) by store.refuseLinkLocal, which resolves names rather than trusting them: no agent lives there, and that range holds the cloud metadata endpoint on every major provider. Both the create path and the test endpoint validate before any request is made, and both require settings.write, so the caller is already an administrator of this installation."
+    },
+    {
+      "rule": "go/path-injection",
+      "files": [
+        "core/internal/siem/siem.go"
+      ],
+      "reason": "The only path opened is the return value of CleanEventFile, which is filepath.Join(EventFileRoot, filepath.Base(cleaned)) -- a compile-time constant root joined to a bare filename, with the result compared back against the request so a subdirectory or a '..' escape is refused rather than relocated. Control characters are rejected before any of that. CodeQL still reports it because the string originates in a setting, which is true but is not the question: no value an operator can type reaches os.OpenFile without being reduced to its last path element under a fixed directory. Verified against /etc/passwd, /var/log/rpm/../../etc/shadow, a relative path and a subdirectory, each refused with its reason."
     }
   ]
 }
