@@ -17,7 +17,7 @@ detection:
         event.action: 'apply'
     condition: selection
 falsepositives:
-    - Deliberate testing against a protected site
+    - Routine administration
 level: low
 tags:
     - rpm-improved

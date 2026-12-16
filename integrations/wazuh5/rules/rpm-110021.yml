@@ -21,7 +21,7 @@ detection:
             - 'waf.mode.update'
     condition: selection
 falsepositives:
-    - Deliberate testing against a protected site
+    - Routine administration
 level: high
 tags:
     - rpm-improved

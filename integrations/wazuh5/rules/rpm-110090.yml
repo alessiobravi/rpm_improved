@@ -16,7 +16,7 @@ detection:
         event.dataset: 'rpm-improved.test'
     condition: selection
 falsepositives:
-    - Deliberate testing against a protected site
+    - Not a false positive; this rule exists to be triggered deliberately
 level: low
 tags:
     - rpm-improved

@@ -16,7 +16,7 @@ detection:
         event.dataset: 'rpm-improved.audit'
     condition: selection
 falsepositives:
-    - Deliberate testing against a protected site
+    - Routine administration
 level: low
 tags:
     - rpm-improved

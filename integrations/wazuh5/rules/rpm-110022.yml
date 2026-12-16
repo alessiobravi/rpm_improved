@@ -17,7 +17,7 @@ detection:
         event.action: 'settings.save'
     condition: selection
 falsepositives:
-    - Deliberate testing against a protected site
+    - Routine administration
 level: medium
 tags:
     - rpm-improved
