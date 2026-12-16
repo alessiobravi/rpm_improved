@@ -297,6 +297,13 @@ jobs:
       - name: Pinned alpine packages are current
         run: ./scripts/check-pins.sh
 
+      # Wazuh 5.0 discards an event matching no decoder silently, so a
+      # value the decoder does not name is invisible in every direction:
+      # no error here, none at the agent, none in the indexer. Twice
+      # already it was found by a person reading two files side by side.
+      - name: The Wazuh decoder maps every sampled value
+        run: ./scripts/check-wazuh-sample.py
+
   versions:
     runs-on: ubuntu-latest
     steps:
