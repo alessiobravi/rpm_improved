@@ -315,6 +315,10 @@ export type Settings = {
   siem_port?: number | null;
   siem_protocol?: string | null;
   siem_audit?: boolean | null;
+  /** Path events are also written to, one JSON object per line, for a
+   *  collector agent on this host to read. The only transport Wazuh 5.0
+   *  accepts, since it removed the syslog receiver. */
+  siem_file?: string | null;
 };
 
 export type GeoIPStatus = {

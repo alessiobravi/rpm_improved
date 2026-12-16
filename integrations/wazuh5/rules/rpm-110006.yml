@@ -1,0 +1,25 @@
+title: "RPM Improved: attack aimed at the address, not a site"
+id: 3129dfca-734b-5602-a143-a89cc2b068f5
+status: experimental
+description: |
+    A request that did not name any configured site.
+    
+    Nobody reaches a bare IP by accident. This is scanning or direct probing of the proxy.
+references:
+    - https://github.com/alessiobravi/rpm_improved/blob/main/docs/SIEM.md
+author: RPM Improved
+date: 2026-12-16
+logsource:
+    product: rpm-improved
+detection:
+    selection:
+        event: 'attack'
+    shape:
+        host|re: '^[0-9.]+(:[0-9]+)?$'
+    condition: selection and shape
+falsepositives:
+    - Deliberate testing against a protected site
+level: medium
+tags:
+    - rpm-improved
+    - rpm.legacy_rule_id.110006

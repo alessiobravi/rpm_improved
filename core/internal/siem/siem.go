@@ -29,6 +29,8 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"os"
+	"path/filepath"
 	"strconv"
 	"sync"
 	"time"
@@ -41,6 +43,19 @@ type Settings struct {
 	Port     int
 	Protocol string // "udp" or "tcp"
 	Audit    bool
+	// File is a path to write events to, one JSON object per line,
+	// for a collector agent running on this host to read.
+	//
+	// This is the only transport that works with Wazuh 5.0, which
+	// removed the syslog receiver outright: its manager accepts the
+	// agent protocol and nothing else. An agent on the proxy host
+	// reads this file and ships it over mutual TLS, which is also a
+	// better arrangement than an unauthenticated syslog port --
+	// nothing on the wire can forge an event, and a stalled feed
+	// shows up as a disconnected agent rather than as silence.
+	//
+	// Independent of the network sink. Both can run at once.
+	File string
 }
 
 func (s Settings) addr() string {
@@ -58,7 +73,13 @@ func (s Settings) proto() string {
 	return "udp"
 }
 
-func (s Settings) ready() bool { return s.Enabled && s.Host != "" }
+func (s Settings) ready() bool {
+	return s.Enabled && (s.Host != "" || s.File != "")
+}
+
+// netReady is the network sink alone, which a file-only installation
+// does not have and must not be told it is missing.
+func (s Settings) netReady() bool { return s.Enabled && s.Host != "" }
 
 // Forwarder holds the current settings and one connection.
 type Forwarder struct {
@@ -71,9 +92,16 @@ type Forwarder struct {
 	// reopens it and an unchanged save does not.
 	dialed string
 
+	// The queue carries the event as JSON. Framing belongs to the
+	// transport: a syslog receiver wants an RFC3164 header, an agent
+	// reading a file wants the bare object and nothing else.
 	ch       chan []byte
 	dropped  uint64
 	lastWarn time.Time
+
+	file     *os.File
+	fileName string
+	fileSize int64
 }
 
 // New returns a forwarder that is off until Configure says otherwise.
@@ -138,15 +166,12 @@ func (f *Forwarder) queue(kind string, fields map[string]any) {
 	if err != nil {
 		return
 	}
-	// RFC3164 framing with a program tag, which is what a syslog
-	// receiver splits on before handing the rest to a JSON decoder.
-	// local0.info: a copy of something already recorded elsewhere is
-	// not a system message about this host.
-	line := []byte(fmt.Sprintf("<134>%s rpm-improved: %s",
-		time.Now().UTC().Format(time.RFC3339), body))
-
+	// The bare object goes on the queue. Each sink frames it the way
+	// its reader expects: a syslog receiver splits on an RFC3164
+	// header, while an agent tailing a file wants JSON and nothing
+	// wrapped around it.
 	select {
-	case f.ch <- line:
+	case f.ch <- body:
 	default:
 		// A collector that has stopped answering must not slow down
 		// storing an attack. Say so, but not once per dropped line.
@@ -182,12 +207,30 @@ func (f *Forwarder) Run(ctx context.Context) {
 	}
 }
 
-func (f *Forwarder) write(line []byte) {
+// write delivers one event to every sink that is configured.
+//
+// A failure of one must not stop the other: an installation that ships
+// to an agent through a file and also to a collector over the network
+// should keep the file when the collector is unreachable, because the
+// file is the one with a reader that will catch up.
+func (f *Forwarder) write(body []byte) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if !f.set.ready() {
 		return
 	}
+	if f.set.File != "" {
+		f.writeFile(body)
+	}
+	if !f.set.netReady() {
+		return
+	}
+	// RFC3164 framing with a program tag, which is what a syslog
+	// receiver splits on before handing the rest to a JSON decoder.
+	// local0.info: a copy of something already recorded elsewhere is
+	// not a system message about this host.
+	line := []byte(fmt.Sprintf("<134>%s rpm-improved: %s",
+		time.Now().UTC().Format(time.RFC3339), body))
 	if f.conn == nil {
 		c, err := net.DialTimeout(f.set.proto(), f.set.addr(), 5*time.Second)
 		if err != nil {
@@ -214,7 +257,31 @@ func (f *Forwarder) write(line []byte) {
 // collector. Synchronous on purpose: the operator is waiting.
 func (f *Forwarder) Check(s Settings) error {
 	if !s.ready() {
-		return fmt.Errorf("set the collector's address first")
+		return fmt.Errorf("set a collector address or an event file first")
+	}
+	// A file-only installation has no address to dial. Prove the file
+	// instead, which is the thing that would actually fail: a path
+	// inside a container with no volume behind it, or a directory the
+	// process cannot write to.
+	if s.File != "" {
+		f.mu.Lock()
+		prev := f.set
+		f.set = s
+		f.writeFile([]byte(`{"event":"test","product":"rpm-improved",` +
+			`"detail":"forwarding test from RPM Improved"}`))
+		ok := f.file != nil
+		f.set = prev
+		if f.file != nil {
+			_ = f.file.Close()
+			f.file, f.fileName = nil, ""
+		}
+		f.mu.Unlock()
+		if !ok {
+			return fmt.Errorf("could not write to %s — is a volume mounted there?", s.File)
+		}
+		if !s.netReady() {
+			return nil
+		}
 	}
 	c, err := net.DialTimeout(s.proto(), s.addr(), 5*time.Second)
 	if err != nil {
@@ -235,4 +302,82 @@ func (f *Forwarder) Check(s Settings) error {
 	// proves the address resolves and the packet left, not that
 	// anything received it. Said plainly rather than implied.
 	return nil
+}
+
+// maxFileBytes caps the event file before it is rolled over.
+//
+// An agent reads this file and then nobody thinks about it again, so
+// it has to be the one that stops growing. 64 MB holds a few hundred
+// thousand events: long enough that an agent down for a weekend still
+// catches up, short enough that it cannot fill a disk the proxy needs
+// in order to keep serving.
+const maxFileBytes = 64 << 20
+
+// writeFile appends one event, as JSON and nothing else.
+//
+// No syslog header. The reader here is a collector agent configured
+// for JSON, and a header would make every line fail to parse -- which
+// on Wazuh 5.0 means the event is discarded with no error at all.
+//
+// Caller holds f.mu.
+func (f *Forwarder) writeFile(body []byte) {
+	if f.file == nil || f.fileName != f.set.File {
+		if f.file != nil {
+			_ = f.file.Close()
+			f.file = nil
+		}
+		if err := os.MkdirAll(filepath.Dir(f.set.File), 0o755); err != nil {
+			f.warnFile("cannot create the directory for the event file", err)
+			return
+		}
+		// 0640: an agent reads this as root or in a group that can,
+		// and nothing else on the host has business reading a feed of
+		// which addresses attacked which sites.
+		fh, err := os.OpenFile(f.set.File, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o640)
+		if err != nil {
+			f.warnFile("cannot open the event file", err)
+			return
+		}
+		f.file, f.fileName = fh, f.set.File
+		if st, serr := fh.Stat(); serr == nil {
+			f.fileSize = st.Size()
+		}
+	}
+
+	line := append(append([]byte{}, body...), '\n')
+	n, err := f.file.Write(line)
+	if err != nil {
+		f.warnFile("cannot write to the event file", err)
+		_ = f.file.Close()
+		f.file = nil
+		return
+	}
+	f.fileSize += int64(n)
+
+	if f.fileSize >= maxFileBytes {
+		// One rollover, not a numbered series. An agent that has read
+		// this far has already shipped it, and keeping generations of
+		// a file something else is responsible for archiving is how a
+		// proxy host runs out of disk.
+		_ = f.file.Close()
+		f.file = nil
+		if err := os.Rename(f.set.File, f.set.File+".1"); err != nil {
+			f.warnFile("cannot roll over the event file", err)
+			return
+		}
+		f.fileSize = 0
+	}
+}
+
+// warnFile says so once a minute rather than once an event.
+//
+// Said at all, because a file sink that silently fails looks exactly
+// like a quiet week: the collector shows no events and nothing
+// anywhere says why.
+func (f *Forwarder) warnFile(msg string, err error) {
+	if f.Log == nil || time.Since(f.lastWarn) <= time.Minute {
+		return
+	}
+	f.lastWarn = time.Now()
+	f.Log.Warn(msg, "path", f.set.File, "err", err)
 }

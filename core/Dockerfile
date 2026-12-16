@@ -54,6 +54,12 @@ COPY --from=build /out/rpm-core /usr/local/bin/rpm-core
 # unprivileged process can write to one.
 RUN mkdir -p /var/lib/rpm-backups && chown 10001:10001 /var/lib/rpm-backups
 RUN mkdir -p /ext/crowdsec && chown 10001:10001 /ext/crowdsec
+# Where SIEM events are written for a collector agent to read. Owned by
+# the unprivileged user here, because Docker seeds an empty named
+# volume from the image's directory -- including its ownership. Without
+# this the mount arrives root-owned and the process cannot create the
+# file, which it reports but cannot fix.
+RUN mkdir -p /var/log/rpm && chown 10001:10001 /var/log/rpm
 
 USER rpm
 LABEL org.opencontainers.image.title="rpm-core" \

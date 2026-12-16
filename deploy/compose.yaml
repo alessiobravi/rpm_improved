@@ -208,6 +208,17 @@ services:
       - "${RPM_PANEL_BIND:-127.0.0.1}:${RPM_PANEL_PORT:-81}:8081"
     volumes:
       - csctl:/ext/crowdsec
+      # Events for a collector agent to read.
+      #
+      # Wazuh 5.0 removed the syslog receiver, so an agent reading a
+      # file is the supported path into it. The agent runs on THIS
+      # host, not in a container, and needs the file on a path it can
+      # see: by default /var/lib/docker/volumes/rpm_events/_data.
+      #
+      # To put it somewhere more ordinary, replace this line with a
+      # bind mount, for example:
+      #     - /var/log/rpm-improved:/var/log/rpm
+      - events:/var/log/rpm
       # Scheduled backups. Its own volume on purpose: an archive
       # written inside the container dies with it.
       - rpm-backups:/var/lib/rpm-backups
@@ -312,6 +323,7 @@ services:
     depends_on: [crowdsec]
 
 volumes:
+  events: {}
   bundles: {}
   policy: {}
   csctl: {}

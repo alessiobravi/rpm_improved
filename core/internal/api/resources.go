@@ -906,18 +906,22 @@ func (a *API) siemTest(w http.ResponseWriter, r *http.Request) {
 		Host     string `json:"siem_host"`
 		Port     int    `json:"siem_port"`
 		Protocol string `json:"siem_protocol"`
+		File     string `json:"siem_file"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
-	cfg := siem.Settings{Enabled: true, Host: in.Host, Port: in.Port, Protocol: in.Protocol}
+	cfg := siem.Settings{Enabled: true, Host: in.Host, Port: in.Port,
+		Protocol: in.Protocol, File: in.File}
 	if err := a.SIEM.Check(cfg); err != nil {
 		fail(w, http.StatusBadGateway, err)
 		return
 	}
 	note := "sent. Look for it in the collector."
-	if in.Protocol != "tcp" {
+	if in.Host == "" && in.File != "" {
+		note = "written to " + in.File + ". A collector agent reading that file will ship it."
+	} else if in.Protocol != "tcp" {
 		// Said plainly: UDP accepts a write to a closed port without
 		// complaint, so this proves the packet left, not that anything
 		// received it.

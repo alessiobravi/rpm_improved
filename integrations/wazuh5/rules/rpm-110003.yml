@@ -1,0 +1,24 @@
+title: "RPM Improved: attack detected but NOT blocked"
+id: 6c4c9549-b6ca-5c30-80c8-63a5f1211c2a
+status: experimental
+description: |
+    An attack was recognised and allowed through, because the site is in detect-only mode.
+    
+    The request reached the backend. Either the profile is deliberately detect-only, or protection was weakened — see rule for 110021.
+references:
+    - https://github.com/alessiobravi/rpm_improved/blob/main/docs/SIEM.md
+author: RPM Improved
+date: 2026-12-16
+logsource:
+    product: rpm-improved
+detection:
+    selection:
+        event: 'attack'
+        action: 'Detect'
+    condition: selection
+falsepositives:
+    - Deliberate testing against a protected site
+level: high
+tags:
+    - rpm-improved
+    - rpm.legacy_rule_id.110003

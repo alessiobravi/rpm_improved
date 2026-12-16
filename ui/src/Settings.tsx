@@ -62,6 +62,7 @@ export function SettingsScreen({ onChanged }: { onChanged: () => void }) {
   const [siemPort, setSiemPort] = useState("514");
   const [siemProto, setSiemProto] = useState("udp");
   const [siemAudit, setSiemAudit] = useState(true);
+  const [siemFile, setSiemFile] = useState("");
   const [siemTesting, setSiemTesting] = useState(false);
   const file = useRef<HTMLInputElement>(null);
 
@@ -84,6 +85,7 @@ export function SettingsScreen({ onChanged }: { onChanged: () => void }) {
       setSiemPort(String(a.siem_port ?? 514));
       setSiemProto(a.siem_protocol ?? "udp");
       setSiemAudit(a.siem_audit ?? true);
+      setSiemFile(a.siem_file ?? "");
       setLoaded(true);
     } catch (e) {
       if (e instanceof Unauthorized) return;
@@ -113,6 +115,7 @@ export function SettingsScreen({ onChanged }: { onChanged: () => void }) {
         siem_port: Number(siemPort) || 514,
         siem_protocol: siemProto,
         siem_audit: siemAudit,
+        siem_file: siemFile.trim(),
       });
       // Only when it has something to say: an empty pair means the card
       // never loaded or was cleared, and writing nulls here would undo
@@ -306,16 +309,43 @@ export function SettingsScreen({ onChanged }: { onChanged: () => void }) {
             </select>
           </Field>
         </div>
-        <Toggle label="Send configuration changes too"
-          hint="Who changed what, alongside the attacks. It is the feed that answers “who opened that port on Tuesday”."
+        {/* The only transport Wazuh 5.0 accepts. 5.0 removed the syslog
+            receiver outright — not deprecated, removed — so an installation
+            pointing a 5.0 manager at 514 is talking to nothing. An agent on
+            this host reading a file is the supported path, and a better one:
+            nothing on the wire can forge an event, no inbound port is opened,
+            and a stalled feed shows as a disconnected agent, not as silence. */}
+        <Field label="Also write events to a file"
+          hint="For a collector agent on this host to read — the only transport Wazuh 5.0 accepts, since it removed the syslog receiver. One JSON object per line, no syslog header. Leave empty to send over the network only.">
+          <input className="inp mono" value={siemFile}
+            placeholder="/var/log/rpm/events.json"
+            onChange={(e) => setSiemFile(e.target.value)} />
+        </Field>
+        {/* Named for what it costs to switch off, not for what it is.
+
+            The detection operators are told to care about most -- an
+
+            administrator weakening protection, which is the first thing
+
+            somebody does after reaching this panel -- is an AUDIT event.
+
+            Calling this "configuration changes" invited people to turn it
+
+            off as noise and silently lose exactly that. */}
+
+        <Toggle label="Send administrator actions too"
+
+          hint="Who changed what, alongside the attacks. Leave this on: an administrator weakening protection — a profile set to detect-only, an exception added — arrives on THIS feed, not the attack feed. It is the first thing an intruder does after reaching this panel, so turning it off removes the detection you most want."
+
           on={siemAudit} set={setSiemAudit} />
         <div style={{ marginTop: 10 }}>
-          <button type="button" className="btn sm" disabled={siemTesting || !siemHost.trim()}
+          <button type="button" className="btn sm" disabled={siemTesting || (!siemHost.trim() && !siemFile.trim())}
             onClick={async () => {
               setSiemTesting(true);
               try {
                 const r = await post<{ note?: string }>("/siem/test", {
                   siem_host: siemHost.trim(),
+                  siem_file: siemFile.trim(),
                   siem_port: Number(siemPort) || 514,
                   siem_protocol: siemProto,
                 });

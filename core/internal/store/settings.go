@@ -42,6 +42,7 @@ type TenantSettings struct {
 	SIEMPort     *int    `json:"siem_port"`
 	SIEMProtocol *string `json:"siem_protocol"`
 	SIEMAudit    *bool   `json:"siem_audit"`
+	SIEMFile     *string `json:"siem_file"`
 }
 
 func (s *Store) Settings(ctx context.Context, tenant int64) (*TenantSettings, error) {
@@ -52,13 +53,15 @@ func (s *Store) Settings(ctx context.Context, tenant int64) (*TenantSettings, er
 		       waf_fail_open_ms, coalesce(waf_fail_mode,'closed'),
 		       status_page_enabled, status_page_title,
 		       acme_enabled, acme_email, acme_directory,
-		       siem_enabled, siem_host, siem_port, siem_protocol, siem_audit
+		       siem_enabled, siem_host, siem_port, siem_protocol, siem_audit,
+		       siem_file
 		FROM tenant_setting WHERE tenant_id=$1`, tenant).
 		Scan(&t.GlobalAllowlist, &t.TrustedProxies, &t.GeoIPDatabase, &t.GeoIPUpdatedAt, &t.GeoIPSHA256,
 			&t.WAFFailOpenMS, &t.WAFFailMode,
 			&t.StatusPageEnabled, &t.StatusPageTitle,
 			&t.ACMEEnabled, &t.ACMEEmail, &t.ACMEDirectory,
-			&t.SIEMEnabled, &t.SIEMHost, &t.SIEMPort, &t.SIEMProtocol, &t.SIEMAudit)
+			&t.SIEMEnabled, &t.SIEMHost, &t.SIEMPort, &t.SIEMProtocol, &t.SIEMAudit,
+			&t.SIEMFile)
 	if err != nil {
 		// A tenant created before this table exists still needs to work.
 		if _, e := s.Pool.Exec(ctx,
@@ -145,8 +148,8 @@ func (s *Store) SaveSettings(ctx context.Context, tenant int64, in TenantSetting
 		                            status_page_enabled, status_page_title,
 		                            acme_enabled, acme_email, acme_directory,
 		                            siem_enabled, siem_host, siem_port,
-		                            siem_protocol, siem_audit, updated_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,now())
+		                            siem_protocol, siem_audit, siem_file, updated_at)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,now())
 		ON CONFLICT (tenant_id) DO UPDATE SET
 		  global_allowlist=EXCLUDED.global_allowlist,
 		  trusted_proxies=EXCLUDED.trusted_proxies,
@@ -165,7 +168,8 @@ func (s *Store) SaveSettings(ctx context.Context, tenant int64, in TenantSetting
 		tenant, allow, trusted, in.WAFFailOpenMS, mode,
 		in.StatusPageEnabled, in.StatusPageTitle,
 		in.ACMEEnabled, in.ACMEEmail, in.ACMEDirectory,
-		in.SIEMEnabled, in.SIEMHost, in.SIEMPort, in.SIEMProtocol, in.SIEMAudit)
+		in.SIEMEnabled, in.SIEMHost, in.SIEMPort, in.SIEMProtocol, in.SIEMAudit,
+		in.SIEMFile)
 	return err
 }
 

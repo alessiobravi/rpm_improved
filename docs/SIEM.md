@@ -1,5 +1,14 @@
 # Forwarding to a SIEM
 
+> **Wazuh 5.0 and later need a different transport.** 5.0 removed the
+> syslog receiver outright, and replaced the XML ruleset with Sigma
+> content in the indexer, so the syslog setup below reaches nothing and
+> the XML decoder has nowhere to load. Worse, 5.0 discards events that
+> match no decoder **silently** — a broken integration looks perfectly
+> healthy. Use [integrations/wazuh5/](../integrations/wazuh5/), which
+> ships an agent-readable file transport and Sigma rules. The rest of
+> this page applies to Wazuh 4.x and to any other syslog collector.
+
 A copy of every attack, and optionally every configuration change, sent
 as syslog to a collector you already run. The record stays here; this is
 a copy, and nothing waits on it.

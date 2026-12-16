@@ -1,0 +1,24 @@
+title: "RPM Improved: installation settings changed"
+id: 3b4c1ca0-433d-5ffd-b927-3d34b5f97a73
+status: experimental
+description: |
+    Installation-wide settings were saved.
+    
+    Includes the WAF fail mode, the global allowlist and the trusted proxies.
+references:
+    - https://github.com/alessiobravi/rpm_improved/blob/main/docs/SIEM.md
+author: RPM Improved
+date: 2026-12-16
+logsource:
+    product: rpm-improved
+detection:
+    selection:
+        event: 'audit'
+        action: 'settings.save'
+    condition: selection
+falsepositives:
+    - Deliberate testing against a protected site
+level: medium
+tags:
+    - rpm-improved
+    - rpm.legacy_rule_id.110022

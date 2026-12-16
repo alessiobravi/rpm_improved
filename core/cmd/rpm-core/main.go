@@ -499,6 +499,9 @@ func cmdServe() error {
 			if set.SIEMAudit != nil {
 				cfg.Audit = *set.SIEMAudit
 			}
+			if set.SIEMFile != nil {
+				cfg.File = *set.SIEMFile
+			}
 			fwd.Configure(cfg)
 		}
 		apply()

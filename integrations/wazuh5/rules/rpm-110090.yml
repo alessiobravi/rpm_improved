@@ -1,0 +1,23 @@
+title: "RPM Improved: forwarding test received"
+id: 17c9fe0c-92ac-534c-9294-494acc04e7e4
+status: experimental
+description: |
+    The test event from the RPM panel.
+    
+    Proves the pipeline end to end. If this does not appear, nothing else will.
+references:
+    - https://github.com/alessiobravi/rpm_improved/blob/main/docs/SIEM.md
+author: RPM Improved
+date: 2026-12-16
+logsource:
+    product: rpm-improved
+detection:
+    selection:
+        event: 'test'
+    condition: selection
+falsepositives:
+    - Deliberate testing against a protected site
+level: low
+tags:
+    - rpm-improved
+    - rpm.legacy_rule_id.110090

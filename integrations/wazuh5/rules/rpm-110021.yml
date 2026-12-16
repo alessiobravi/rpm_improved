@@ -1,0 +1,28 @@
+title: "RPM Improved: protection was weakened"
+id: 2923361e-921a-5e12-8b62-1b9d0f49e2a3
+status: experimental
+description: |
+    An administrator reduced protection: a profile set to detect-only, or an exception added.
+    
+    THE ONE TO ROUTE SOMEWHERE VISIBLE. Weakening inspection is what an attacker does first after reaching the admin panel. Note this is an AUDIT event: an attacks-only feed will not contain it.
+references:
+    - https://github.com/alessiobravi/rpm_improved/blob/main/docs/SIEM.md
+author: RPM Improved
+date: 2026-12-16
+logsource:
+    product: rpm-improved
+detection:
+    selection:
+        event: 'audit'
+        action:
+            - 'waf.profile.update'
+            - 'exception.create'
+            - 'exception.update'
+            - 'host.update'
+    condition: selection
+falsepositives:
+    - Deliberate testing against a protected site
+level: high
+tags:
+    - rpm-improved
+    - rpm.legacy_rule_id.110021
