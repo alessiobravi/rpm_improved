@@ -7,7 +7,7 @@ while it is below 1.0: the interface may still change between minor
 versions, and anything that does will be said here plainly rather than
 left for you to find.
 
-## Unreleased
+## v0.8.1 — 2026-12-17
 
 - **Upgrading to 0.8.0 could make cached pages return 500.** The proxy
   image installs nginx from Alpine's package and never pinned the uid
@@ -23,10 +23,11 @@ left for you to find.
   a `[crit]` line in the proxy's error log.
 
   The proxy now checks the cache's ownership at startup and takes it
-  back when it does not match, saying so in its log. This repairs an
-  installation that already upgraded; no action is needed beyond
-  restarting the proxy. Only affects installations with caching
-  enabled.
+  back when it does not match, saying so in its log. An installation
+  already on 0.8.0 and seeing this repairs itself on the upgrade to
+  0.8.1 — there is nothing to run by hand, and nothing to clear. Only
+  installations with caching enabled were affected; 0.7.8 and earlier
+  are not, and upgrading straight from them skips the broken window.
 
 ## v0.8.0 — 2026-12-17
 
