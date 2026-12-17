@@ -7,7 +7,7 @@ while it is below 1.0: the interface may still change between minor
 versions, and anything that does will be said here plainly rather than
 left for you to find.
 
-## Unreleased
+## v0.8.0 — 2026-12-17
 
 - **Wazuh 5.0 is supported, over a transport that exists.** 5.0 removed
   the syslog receiver outright, so every installation pointed at a 5.0
@@ -35,8 +35,23 @@ left for you to find.
   attack tallies, but the SIEM feed sent them on as ordinary attacks —
   where a collector's rules for "an attack was detected and not blocked"
   and "aimed at the bare address" both matched, continuously, forever.
-  They now travel under their own kind. Still forwarded: they are
-  evidence the inspection path on that node is alive.
+  Measured on a two-node lab: six a minute, 8,640 a day, roughly 17,000
+  findings, half of them at high severity.
+
+  **If you already consume this feed, your rules need a look.** These
+  events used to arrive as `"event": "attack"` and now arrive as
+  `"event": "probe"`; under the Wazuh 5.0 decoder that is the
+  `rpm-improved.probe` dataset rather than `rpm-improved.waf`. Still
+  forwarded, not dropped: they are the only signal that says a node's
+  inspection path is working at all, and an absence of attacks is
+  ambiguous where an absence of probes is not.
+
+  The shipped rule for "detected but not blocked" also gained a
+  severity floor, high and critical only. In detect mode the engine
+  rates ordinary traffic Medium on every request, so without one that
+  rule fired on all of it, at high severity — 960 an hour on the same
+  lab, none of them an attack. Reverse it if you disagree; it is your
+  detection.
 
 - **Saving one setting no longer clears the others.** Settings are
   written as one whole object, so a caller that wanted to change one of
