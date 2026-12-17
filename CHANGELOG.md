@@ -7,7 +7,7 @@ while it is below 1.0: the interface may still change between minor
 versions, and anything that does will be said here plainly rather than
 left for you to find.
 
-## Unreleased
+## v0.8.3 — 2026-12-17
 
 - **The panel could not save the only transport Wazuh 5.0 accepts.**
   Switching forwarding on and naming an event file — exactly what our
