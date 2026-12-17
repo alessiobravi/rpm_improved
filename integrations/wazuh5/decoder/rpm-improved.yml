@@ -188,7 +188,14 @@ normalize:
   - check: $_rpm.event == "probe"
     map:
       - event.kind: event
-      - event.category: array_append(configuration)
+      # web, not configuration. This is an HTTP request to a loopback
+      # listener that the engine inspected like any other; nothing
+      # about it changes configuration. It was copied from the audit
+      # block, where configuration is right, and the copy was not read
+      # again -- the same way the confidence block inherited the
+      # severity vocabulary. Nothing selects on it: every rule matches
+      # event.dataset.
+      - event.category: array_append(web)
       - event.dataset: rpm-improved.probe
       - event.action: health-probe
       - event.outcome: success

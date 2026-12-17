@@ -49,6 +49,28 @@ which on the host is:
 /var/lib/docker/volumes/rpm_events/_data/events.json
 ```
 
+That name is not an accident of where you cloned. `deploy/compose.yaml`
+pins `name: rpm`, so the project name — and therefore the volume
+prefix — is the same on every installation regardless of the
+directory. The path above is correct for a stock deployment and does
+not need checking per host.
+
+**The file is mode `0640`, and in practice that means root.** Checked
+on a running host rather than reasoned about: the file is owned by uid
+`10001`, group `65533`, and **neither has an account on the host** —
+they are the container's, and `getent` finds nothing for either. So
+there is no host user who can read it by group membership, and a
+non-root read fails.
+
+That is deliberate as far as the mode goes: it is a feed of which
+addresses attacked which sites, and nothing else on the host has
+business reading it. Wazuh's logcollector runs as root, so this is
+normally a non-issue. If yours is confined to the `wazuh` user, you
+cannot fix it by adding that user to a named group, because the group
+has no name here — add it to gid `65533` numerically, or use the bind
+mount below and own the directory however your agent needs. Worth
+settling before enrolment rather than after.
+
 To put it somewhere more ordinary on the host, replace the volume with
 a bind mount in `compose.yaml` — the path *inside* the container stays
 `/var/log/rpm`:
@@ -57,6 +79,16 @@ a bind mount in `compose.yaml` — the path *inside* the container stays
     volumes:
       - /var/log/rpm-improved:/var/log/rpm
 ```
+
+**Decide this before the agent is enrolled, not after.** Swapping the
+volume for a bind mount later moves the file on the host while every
+other symptom stays healthy: RPM still writes, the panel's **Test**
+still reports success, the agent still runs, and the old inode still
+exists with nobody appending to it. On 5.0 that is silent at both ends
+— which is the failure this integration was rewritten to avoid, and a
+poor one to walk into through a `compose.yaml` edit nobody mentioned.
+If it has to change, treat it as a coordinated change with whoever
+owns the agent.
 
 The setting only accepts a filename directly under `/var/log/rpm`.
 An operator setting that became an arbitrary file write would be a
