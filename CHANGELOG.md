@@ -40,7 +40,11 @@ left for you to find.
   typing the manager's address into it, points a syslog sender at a
   port 5.0 no longer listens on. The section now gives the three steps,
   names the `<localfile>` block the agent needs, and says plainly that
-  enrolment happens with `agent-auth` on the host, outside RPM.
+  enrolment happens with `agent-auth` on the host, outside RPM. Why
+  the host and not a sidecar is given as a reason rather than a rule:
+  a Wazuh agent is a host agent, and its other modules watch the
+  machine. A sidecar sharing the volume still works where you cannot
+  install on the host, and we say so rather than forbidding it.
 
 - **The forwarding settings no longer lead with a dead transport.**
   The section opened with a collector address, a port pre-filled with

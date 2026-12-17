@@ -35,10 +35,20 @@ on the wire can forge an event into your SIEM, no inbound port is
 opened at either end, and a stalled feed shows up as a disconnected
 agent instead of as silence.
 
+**On the host rather than in a container**, because a Wazuh agent is a
+host agent: file integrity, SCA, rootcheck and the system's own logs
+are all about the machine, and in a sidecar they watch a container
+nobody is interested in while the agent re-registers every time it is
+recreated. A sidecar sharing the volume still works where you cannot
+install on the host — an immutable image, a host somebody else
+manages, Kubernetes — and for shipping this file alone it costs only
+those modules. We have not tested that arrangement; if you run it,
+we would like to know what it needed.
+
 **On the RPM side** — Settings → SIEM and XDR forwarding:
 
 ```
-Also write events to a file:  /var/log/rpm/events.json
+Write events to a file:  /var/log/rpm/events.json
 ```
 
 Press **Test**. It writes one line and tells you so, or says why it

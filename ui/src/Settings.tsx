@@ -323,10 +323,17 @@ export function SettingsScreen({ onChanged }: { onChanged: () => void }) {
         <ol className="hint" style={{ marginTop: 0, paddingLeft: 22 }}>
           <li>RPM appends every event to this file.</li>
           <li>
-            A Wazuh agent installed <b>on this host</b> — not in these containers —
-            tails it, named in a <span className="mono">&lt;localfile&gt;</span> block in{" "}
+            A Wazuh agent tails it, named in a{" "}
+            <span className="mono">&lt;localfile&gt;</span> block in{" "}
             <span className="mono">/var/ossec/etc/ossec.conf</span> with{" "}
             <span className="mono">&lt;log_format&gt;json&lt;/log_format&gt;</span>.
+            Normally installed <b>on the host</b> rather than beside these
+            containers: a Wazuh agent is a host agent, and its other modules —
+            file integrity, SCA, rootcheck, the system&rsquo;s own logs — watch the
+            machine. In a sidecar they watch a container instead, and the agent
+            re-registers each time it is recreated. A sidecar sharing the volume
+            still works if you cannot install on the host, and for shipping this
+            file alone it costs you only those modules.
           </li>
           <li>That agent ships to your manager over mutual TLS on port 1517.</li>
         </ol>
