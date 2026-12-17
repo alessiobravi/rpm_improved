@@ -309,8 +309,38 @@ export function SettingsScreen({ onChanged }: { onChanged: () => void }) {
             placeholder="/var/log/rpm/events.json"
             onChange={(e) => setSiemFile(e.target.value)} />
         </Field>
+        {/* Why there is no Wazuh address on this screen.
+
+            An operator looking at this section reasonably asks where
+            the Wazuh server goes, and the honest answer is nowhere:
+            RPM never speaks to a Wazuh manager. It writes a file; an
+            agent on this host reads it and does the talking. Leaving
+            that unsaid made the empty address box above look like a
+            setting somebody had forgotten to fill in. */}
         <p className="hint">
-          <b>This is the only transport Wazuh 5.0 accepts.</b> 5.0 removed the syslog
+          <b>How this reaches Wazuh 5.0.</b> Three steps, and RPM is only the first:
+        </p>
+        <ol className="hint" style={{ marginTop: 0, paddingLeft: 22 }}>
+          <li>RPM appends every event to this file.</li>
+          <li>
+            A Wazuh agent installed <b>on this host</b> — not in these containers —
+            tails it, named in a <span className="mono">&lt;localfile&gt;</span> block in{" "}
+            <span className="mono">/var/ossec/etc/ossec.conf</span> with{" "}
+            <span className="mono">&lt;log_format&gt;json&lt;/log_format&gt;</span>.
+          </li>
+          <li>That agent ships to your manager over mutual TLS on port 1517.</li>
+        </ol>
+        <p className="hint">
+          <b>So there is no Wazuh address, and no enrolment, in this panel.</b> Nothing
+          here would use them. The manager&rsquo;s address lives in the agent&rsquo;s own
+          config, and the agent registers itself with a single-use token your Wazuh
+          administrator issues — <span className="mono">agent-auth</span> on this host,
+          outside RPM entirely. If forwarding is on and this file is filling, our side
+          is done; whether anything arrives is then a question about the agent, not
+          about this screen.
+        </p>
+        <p className="hint">
+          <b>A file is the only transport Wazuh 5.0 accepts.</b> 5.0 removed the syslog
           receiver — removed, not deprecated — so a 5.0 manager pointed at port 514
           below is listening to nothing. The file must sit directly under{" "}
           <span className="mono">/var/log/rpm</span>; on the host it is the{" "}

@@ -31,6 +31,17 @@ left for you to find.
   could be stored and look accepted — the only later sign a warning in
   the log when the first event failed to write.
 
+- **The forwarding screen says how events reach Wazuh, and why no
+  Wazuh address appears on it.** RPM never speaks to a Wazuh manager:
+  it appends to a file, an agent installed on the host tails that file,
+  and the agent does the talking over mutual TLS on 1517. None of that
+  was written down, so the empty collector address above read as a
+  setting somebody had forgotten to fill in — and the obvious repair,
+  typing the manager's address into it, points a syslog sender at a
+  port 5.0 no longer listens on. The section now gives the three steps,
+  names the `<localfile>` block the agent needs, and says plainly that
+  enrolment happens with `agent-auth` on the host, outside RPM.
+
 - **The forwarding settings no longer lead with a dead transport.**
   The section opened with a collector address, a port pre-filled with
   514 and a UDP selector, and put the file last under "Also write
