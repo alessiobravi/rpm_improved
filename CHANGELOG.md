@@ -7,6 +7,41 @@ while it is below 1.0: the interface may still change between minor
 versions, and anything that does will be said here plainly rather than
 left for you to find.
 
+## v0.8.2 — 2026-12-17
+
+Nothing in the five images changed from 0.8.1 — this release exists so
+the Wazuh integration content and the product it describes carry one
+version number instead of two.
+
+- **The event file's permissions are documented as measured.** A
+  collector agent reads `events.json` from the host, and the file is
+  mode `0640` owned by uid `10001`, group `65533` — **neither of which
+  has an account on the host**. So it is readable by root and by
+  nothing else; there is no group to join by name. An agent confined
+  to a non-root user needs that gid numerically, or a bind mount it
+  owns. This was checked on a running host rather than reasoned about,
+  after an earlier draft of the same paragraph said "or a member of
+  that group", which is not true here.
+
+- **The `rpm_events` volume name does not depend on your directory.**
+  `deploy/compose.yaml` pins `name: rpm`, so the host path
+  `/var/lib/docker/volumes/rpm_events/_data/events.json` is the same
+  on every stock installation. Said plainly because a collector writes
+  that path into its own config and cannot re-derive it later.
+
+  Decide between the volume and a bind mount **before** enrolling an
+  agent. Changing it afterwards moves the file while every other
+  symptom stays healthy — RPM still writes, **Test** still passes, the
+  agent still runs, and the old inode sits there with nobody appending
+  to it.
+
+- **A health probe is categorised as `web`, not `configuration`.** It
+  is an HTTP request to a loopback listener; nothing about it changes
+  configuration. Copied from the audit block and not read again —
+  the same way the confidence mapping inherited the severity
+  vocabulary in 0.8.0. Nothing selects on it: every rule matches
+  `event.dataset`.
+
 ## v0.8.1 — 2026-12-17
 
 - **Upgrading to 0.8.0 could make cached pages return 500.** The proxy
