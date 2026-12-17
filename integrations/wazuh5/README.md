@@ -132,10 +132,13 @@ confidence, so that one is worth a glance during the first load.
   paths. If either is not, tell us and we will drop it; nothing
   depends on them.
 
-Validate with `wazuh-logtest` before promoting. We cannot run a 5.0
-manager here, so treat the paths above as proposed-and-checkable.
-Anything logtest rejects, tell us and we will change it at our end
-rather than leave you patching locally.
+We cannot run a 5.0 manager here, so treat every path above as
+proposed-and-checkable rather than verified. There is no way for us
+to check them: 5.0 ships no `wazuh-logtest` and no Content Manager
+API, which is why the only validation that proves anything is a query
+against the indexer after a real event has gone through. Anything the
+pipeline rejects, or silently drops, tell us and we will change it at
+our end rather than leave you patching locally.
 
 ## The rules
 
