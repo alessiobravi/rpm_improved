@@ -8,6 +8,36 @@
 # config keeps the node serving rather than crash-looping.
 set -e
 
+# The cache outlives the image, and the nginx uid does not.
+#
+# This image installs nginx from Alpine's package and never pinned the
+# uid it creates, so the same Dockerfile produces different numbers
+# depending on when it was built: 0.7.8 shipped nginx as 100:101 and
+# 0.8.0 as 101:102. The proxy cache lives on a volume that survives the
+# upgrade, and nginx writes its directories mode 0700 -- so after a
+# rebuild that moved the uid, nginx could not read its own cache.
+#
+# What that looks like is worth stating, because it is not a clean
+# failure: requests that miss the cache are served normally, requests
+# that hit an orphaned entry return 500, and the only hint is a [crit]
+# line in the error log. Intermittent 500s on a subset of a site, after
+# an upgrade that changed nothing about that site.
+#
+# Repaired here rather than in the image, because the image cannot fix
+# a volume written by a previous version of itself. Idempotent: the
+# find costs nothing when the ownership already matches, which is every
+# start but the one after a uid shift.
+NGINX_UID="$(id -u nginx 2>/dev/null || echo 0)"
+CACHE_ROOT=/var/cache/nginx/rpm
+if [ "$NGINX_UID" != "0" ] && [ -d "$CACHE_ROOT" ]; then
+  if [ -n "$(find "$CACHE_ROOT" ! -user nginx -print -quit 2>/dev/null)" ]; then
+    echo "rpm-proxy: cache is owned by another uid (nginx is now ${NGINX_UID}); taking it back" >&2
+    chown -R nginx:nginx "$CACHE_ROOT" 2>/dev/null \
+      && echo "rpm-proxy: cache ownership repaired" >&2 \
+      || echo "rpm-proxy: WARNING could not repair cache ownership; cached responses may return 500" >&2
+  fi
+fi
+
 BUNDLE_PREFIX=/var/lib/rpm/current
 if [ -f "${BUNDLE_PREFIX}/nginx.conf" ]; then
   NGX_PREFIX="${BUNDLE_PREFIX}"

@@ -7,6 +7,27 @@ while it is below 1.0: the interface may still change between minor
 versions, and anything that does will be said here plainly rather than
 left for you to find.
 
+## Unreleased
+
+- **Upgrading to 0.8.0 could make cached pages return 500.** The proxy
+  image installs nginx from Alpine's package and never pinned the uid
+  that package creates, so the same Dockerfile produced `100:101` in
+  0.7.8 and `101:102` in 0.8.0. The proxy cache lives on a volume that
+  survives the upgrade and nginx writes its directories mode `0700`, so
+  the new nginx could not read the cache the old one left behind.
+
+  It did not fail cleanly. A request that missed the cache was served
+  normally and a request that hit an orphaned entry returned 500, so
+  the symptom was intermittent 500s on part of a site after an upgrade
+  that changed nothing about that site — with the cause visible only as
+  a `[crit]` line in the proxy's error log.
+
+  The proxy now checks the cache's ownership at startup and takes it
+  back when it does not match, saying so in its log. This repairs an
+  installation that already upgraded; no action is needed beyond
+  restarting the proxy. Only affects installations with caching
+  enabled.
+
 ## v0.8.0 — 2026-12-17
 
 - **Wazuh 5.0 is supported, over a transport that exists.** 5.0 removed
