@@ -16,11 +16,14 @@ left for you to find.
   survives the upgrade and nginx writes its directories mode `0700`, so
   the new nginx could not read the cache the old one left behind.
 
-  It did not fail cleanly. A request that missed the cache was served
-  normally and a request that hit an orphaned entry returned 500, so
-  the symptom was intermittent 500s on part of a site after an upgrade
-  that changed nothing about that site — with the cause visible only as
-  a `[crit]` line in the proxy's error log.
+  **A cached site returned 500 to every request.** That is worse than
+  it first looked here: a half-repaired cache gives an occasional 200
+  and reads as intermittent, which is how this was first described,
+  but a site whose cache directories were all written by the old uid
+  serves nothing at all. Measured on a lab afterwards: fifteen
+  requests, fifteen 500s, and the only clue a `[crit]` line in the
+  proxy's error log after an upgrade that changed nothing about that
+  site.
 
   The proxy now checks the cache's ownership at startup and takes it
   back when it does not match, saying so in its log. An installation
