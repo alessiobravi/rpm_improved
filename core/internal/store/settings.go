@@ -73,23 +73,32 @@ func (s *Store) Settings(ctx context.Context, tenant int64) (*TenantSettings, er
 	return &t, nil
 }
 
-// SaveSettings validates before it writes. These two lists are the ones that
-// quietly undo every other control if they are wrong.
-func (s *Store) SaveSettings(ctx context.Context, tenant int64, in TenantSettings) error {
+// Validate checks a settings object and normalises what it can, the
+// way AccessListIn.Validate does for its own kind.
+//
+// Pulled out of SaveSettings so it can be exercised without a
+// database. That is not tidiness: the rule that forwarding must name
+// a destination had demanded a network ADDRESS since the file
+// transport was added, which made the only transport Wazuh 5.0
+// accepts unreachable from the panel -- and no test could reach the
+// decision, because every valid case ran on into the pool.
+//
+// It returns the normalised copy; the caller writes that, not its own.
+func (in TenantSettings) Validate() (TenantSettings, error) {
 	allow, err := normaliseCIDRs(in.GlobalAllowlist, "global allowlist")
 	if err != nil {
-		return err
+		return in, err
 	}
 	trusted, err := normaliseCIDRs(in.TrustedProxies, "trusted proxies")
 	if err != nil {
-		return err
+		return in, err
 	}
 	for _, t := range trusted {
 		// Trusting everyone means believing any client's claim about its own
 		// address, which turns every address rule, country rule and ban into
 		// a suggestion.
 		if t == "0.0.0.0/0" || t == "::/0" {
-			return errors.New(
+			return in, errors.New(
 				"trusted proxies cannot include the whole internet: any client could then " +
 					"claim any address, and every address rule, country rule and ban would become a suggestion")
 		}
@@ -97,7 +106,7 @@ func (s *Store) SaveSettings(ctx context.Context, tenant int64, in TenantSetting
 	// Validated here rather than left to the CHECK constraint, so the
 	// screen gets a sentence instead of a database error.
 	if in.WAFFailOpenMS != 0 && (in.WAFFailOpenMS < 50 || in.WAFFailOpenMS > 10000) {
-		return fmt.Errorf(
+		return in, fmt.Errorf(
 			"the inspection window must be between 50 and 10000 ms, or 0 to keep the "+
 				"attachment's own default; got %d", in.WAFFailOpenMS)
 	}
@@ -109,7 +118,7 @@ func (s *Store) SaveSettings(ctx context.Context, tenant int64, in TenantSetting
 		mode = "closed"
 	}
 	if mode != "open" && mode != "closed" {
-		return fmt.Errorf(
+		return in, fmt.Errorf(
 			`the failure mode must be "closed" (refuse what could not be inspected) `+
 				`or "open" (serve it); got %q`, in.WAFFailMode)
 	}
@@ -120,7 +129,7 @@ func (s *Store) SaveSettings(ctx context.Context, tenant int64, in TenantSetting
 		e := strings.TrimSpace(*in.ACMEEmail)
 		if !strings.Contains(e, "@") || strings.ContainsAny(e, " \t\r\n") ||
 			strings.HasPrefix(e, "@") || strings.HasSuffix(e, "@") {
-			return fmt.Errorf("%q does not look like an email address; the "+
+			return in, fmt.Errorf("%q does not look like an email address; the "+
 				"certificate authority registers an account against it", e)
 		}
 		in.ACMEEmail = &e
@@ -128,18 +137,41 @@ func (s *Store) SaveSettings(ctx context.Context, tenant int64, in TenantSetting
 
 	if in.SIEMProtocol != nil && *in.SIEMProtocol != "" &&
 		*in.SIEMProtocol != "udp" && *in.SIEMProtocol != "tcp" {
-		return fmt.Errorf(`the SIEM transport must be "udp" or "tcp"; got %q`, *in.SIEMProtocol)
+		return in, fmt.Errorf(`the SIEM transport must be "udp" or "tcp"; got %q`, *in.SIEMProtocol)
 	}
 	if in.SIEMPort != nil && *in.SIEMPort != 0 && (*in.SIEMPort < 1 || *in.SIEMPort > 65535) {
-		return fmt.Errorf("a port is between 1 and 65535; got %d", *in.SIEMPort)
+		return in, fmt.Errorf("a port is between 1 and 65535; got %d", *in.SIEMPort)
 	}
-	if in.SIEMEnabled != nil && *in.SIEMEnabled &&
-		(in.SIEMHost == nil || strings.TrimSpace(*in.SIEMHost) == "") {
-		return errors.New("forwarding needs somewhere to forward to: set the collector's address")
+	// A FILE counts as somewhere to forward to. This used to demand a
+	// collector address, so an operator following our own integration
+	// guide -- switch forwarding on, name the event file, press Test --
+	// was refused and told to supply a network collector that does not
+	// exist on a 5.0 manager. Either destination, or both.
+	if in.SIEMEnabled != nil && *in.SIEMEnabled {
+		noHost := in.SIEMHost == nil || strings.TrimSpace(*in.SIEMHost) == ""
+		noFile := in.SIEMFile == nil || strings.TrimSpace(*in.SIEMFile) == ""
+		if noHost && noFile {
+			return in, errors.New(
+				"forwarding needs somewhere to go: name an event file for an agent to read, " +
+					"a collector address to send to, or both")
+		}
 	}
 	if in.SIEMHost != nil {
 		h := strings.TrimSpace(*in.SIEMHost)
 		in.SIEMHost = &h
+	}
+	// The normalised forms go back into the object, so a caller writes
+	// what was checked rather than what it was handed.
+	in.GlobalAllowlist, in.TrustedProxies, in.WAFFailMode = allow, trusted, mode
+	return in, nil
+}
+
+// SaveSettings validates before it writes. These two lists are the ones that
+// quietly undo every other control if they are wrong.
+func (s *Store) SaveSettings(ctx context.Context, tenant int64, in TenantSettings) error {
+	in, err := in.Validate()
+	if err != nil {
+		return err
 	}
 
 	_, err = s.Pool.Exec(ctx, `
@@ -174,7 +206,7 @@ func (s *Store) SaveSettings(ctx context.Context, tenant int64, in TenantSetting
 		  siem_audit=coalesce(EXCLUDED.siem_audit, tenant_setting.siem_audit),
 		  siem_file=coalesce(EXCLUDED.siem_file, tenant_setting.siem_file),
 		  updated_at=now()`,
-		tenant, allow, trusted, in.WAFFailOpenMS, mode,
+		tenant, in.GlobalAllowlist, in.TrustedProxies, in.WAFFailOpenMS, in.WAFFailMode,
 		in.StatusPageEnabled, in.StatusPageTitle,
 		in.ACMEEnabled, in.ACMEEmail, in.ACMEDirectory,
 		in.SIEMEnabled, in.SIEMHost, in.SIEMPort, in.SIEMProtocol, in.SIEMAudit,

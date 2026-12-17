@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	"github.com/alessiobravi/rpm_improved/core/internal/auth"
+	"github.com/alessiobravi/rpm_improved/core/internal/siem"
 )
 
 func (a *API) settingsRoutes(mux *http.ServeMux) {
@@ -59,6 +60,20 @@ func (a *API) putSettings(w http.ResponseWriter, r *http.Request) {
 	if err := decode(r, in); err != nil {
 		fail(w, http.StatusBadRequest, err)
 		return
+	}
+	// Refused where it was typed, not discovered at the first event.
+	//
+	// Test already checked this and Save did not, so a path Test would
+	// reject could be stored and look accepted -- and the only later
+	// sign was a warning in this process's log when the first event
+	// failed to write. The panel said yes; nothing forwarded.
+	if in.SIEMFile != nil {
+		clean, perr := siem.CleanEventFile(*in.SIEMFile)
+		if perr != nil {
+			fail(w, http.StatusBadRequest, perr)
+			return
+		}
+		in.SIEMFile = &clean
 	}
 	if err := a.Svc.Store.SaveSettings(r.Context(), tid, *in); err != nil {
 		fail(w, status(err), err)

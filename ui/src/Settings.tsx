@@ -289,57 +289,77 @@ export function SettingsScreen({ onChanged }: { onChanged: () => void }) {
 
     <Section t="SIEM and XDR forwarding" n="a copy of every attack, and every change, to your collector">
       <Toggle label="Forward events to a collector"
-        hint="Syslog to a Wazuh manager, a Graylog input, or anything else that listens. A copy — the record stays here."
+        hint="To a file an agent reads, to a syslog listener, or both. A copy — the record stays here either way."
         on={siemOn} set={setSiemOn} />
       {siemOn && (<>
-        <div className="fr">
-          <Field label="Collector address" hint="Hostname or address of the receiver.">
-            <input className="inp mono" value={siemHost} placeholder="wazuh.example.net"
-              onChange={(e) => setSiemHost(e.target.value)} />
-          </Field>
-          <Field label="Port" hint="514 is the syslog default. A Wazuh manager's 1514 is for its own agents and will not take this.">
-            <input className="inp mono" type="number" min={1} max={65535} value={siemPort}
-              onChange={(e) => setSiemPort(e.target.value)} />
-          </Field>
-          <Field label="Transport"
-            hint="UDP loses events silently under load and cannot tell you the port is closed. TCP tells you.">
-            <select className="inp" value={siemProto} onChange={(e) => setSiemProto(e.target.value)}>
-              <option value="udp">UDP</option>
-              <option value="tcp">TCP</option>
-            </select>
-          </Field>
-        </div>
-        {/* The only transport Wazuh 5.0 accepts. 5.0 removed the syslog
-            receiver outright — not deprecated, removed — so an installation
-            pointing a 5.0 manager at 514 is talking to nothing. An agent on
-            this host reading a file is the supported path, and a better one:
-            nothing on the wire can forge an event, no inbound port is opened,
-            and a stalled feed shows as a disconnected agent, not as silence. */}
-        <Field label="Also write events to a file"
-          hint="For a collector agent on this host to read — the only transport Wazuh 5.0 accepts, since it removed the syslog receiver. One JSON object per line, no syslog header. Leave empty to send over the network only.">
+        {/* The file comes FIRST because it is the transport that works.
+
+            This section used to open with a collector address, a port
+            pre-filled with 514 and a UDP selector, with the file last
+            under "Also write events to a file" -- so the layout taught
+            an operator that the network is the path and the file is an
+            extra. On Wazuh 5.0 it is the other way round: 5.0 removed
+            the syslog receiver outright, so 514 reaches nothing, and an
+            agent reading this file is the only way in. A form that
+            steers towards a dead transport is the same silent failure
+            as the rest of this feed, arriving through the layout. */}
+        <Field label="Write events to a file"
+          hint="For a collector agent running on this host to read and ship. One JSON object per line, no syslog header, rolled at 64 MB keeping one previous generation.">
           <input className="inp mono" value={siemFile}
             placeholder="/var/log/rpm/events.json"
             onChange={(e) => setSiemFile(e.target.value)} />
         </Field>
+        <p className="hint">
+          <b>This is the only transport Wazuh 5.0 accepts.</b> 5.0 removed the syslog
+          receiver — removed, not deprecated — so a 5.0 manager pointed at port 514
+          below is listening to nothing. The file must sit directly under{" "}
+          <span className="mono">/var/log/rpm</span>; on the host it is the{" "}
+          <span className="mono">rpm_events</span> volume, which is{" "}
+          <span className="mono">/var/lib/docker/volumes/rpm_events/_data/</span> unless
+          you replaced it with a bind mount. It is written mode{" "}
+          <span className="mono">0640</span> by a container user with no account on the
+          host, so the agent reads it as root. Decide between the volume and a bind
+          mount <b>before</b> enrolling an agent: moving it afterwards leaves the agent
+          tailing a file nobody writes, and nothing on either side says so.
+        </p>
+        <p className="hint">
+          Decoders and rules are in <span className="mono">integrations/wazuh5/</span> for
+          Wazuh 5.0, and <span className="mono">integrations/wazuh/</span> for 4.x. They turn
+          each line into fields you can alert on, and rank an attack that was
+          <b> not</b> blocked above one that was.
+        </p>
+
+        <Field label="Or send it over the network"
+          hint="Syslog to a Graylog input, a Wazuh 4.x manager, or anything else that listens. Leave the address empty to use the file only.">
+          <div className="fr">
+            <input className="inp mono" value={siemHost} placeholder="wazuh.example.net"
+              onChange={(e) => setSiemHost(e.target.value)} />
+            <input className="inp mono" type="number" min={1} max={65535} value={siemPort}
+              style={{ maxWidth: 120 }}
+              onChange={(e) => setSiemPort(e.target.value)} />
+            <select className="inp" style={{ maxWidth: 120 }} value={siemProto}
+              onChange={(e) => setSiemProto(e.target.value)}>
+              <option value="udp">UDP</option>
+              <option value="tcp">TCP</option>
+            </select>
+          </div>
+        </Field>
+        <p className="hint">
+          Port 514 is the syslog default. A Wazuh manager&rsquo;s 1514 is for its own
+          agents and will not take this. UDP loses events silently under load and cannot
+          tell you the port is closed; TCP tells you.
+        </p>
         {/* Named for what it costs to switch off, not for what it is.
-
             The detection operators are told to care about most -- an
-
             administrator weakening protection, which is the first thing
-
             somebody does after reaching this panel -- is an AUDIT event.
-
             Calling this "configuration changes" invited people to turn it
-
             off as noise and silently lose exactly that. */}
-
         <Toggle label="Send administrator actions too"
-
           hint="Who changed what, alongside the attacks. Leave this on: an administrator weakening protection — a profile set to detect-only, an exception added — arrives on THIS feed, not the attack feed. It is the first thing an intruder does after reaching this panel, so turning it off removes the detection you most want."
-
           on={siemAudit} set={setSiemAudit} />
         <div style={{ marginTop: 10 }}>
-          <button type="button" className="btn sm" disabled={siemTesting || (!siemHost.trim() && !siemFile.trim())}
+          <button type="button" className="btn" disabled={siemTesting || (!siemHost.trim() && !siemFile.trim())}
             onClick={async () => {
               setSiemTesting(true);
               try {
@@ -357,14 +377,9 @@ export function SettingsScreen({ onChanged }: { onChanged: () => void }) {
             {siemTesting ? "Sending…" : "Send a test line"}
           </button>
           <span className="hint" style={{ marginLeft: 10 }}>
-            Uses the address in this form, saved or not.
+            Uses what is in this form, saved or not — the file, the address, or both.
           </span>
         </div>
-        <p className="hint">
-          Decoders and rules for Wazuh are in <span className="mono">integrations/wazuh/</span>:
-          they turn each line into fields you can alert on, and rank an attack that was
-          <b> not</b> blocked above one that was.
-        </p>
       </>)}
     </Section>
 

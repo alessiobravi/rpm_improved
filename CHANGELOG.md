@@ -7,6 +7,40 @@ while it is below 1.0: the interface may still change between minor
 versions, and anything that does will be said here plainly rather than
 left for you to find.
 
+## Unreleased
+
+- **The panel could not save the only transport Wazuh 5.0 accepts.**
+  Switching forwarding on and naming an event file — exactly what our
+  own integration guide tells an operator to do — was refused with
+  "set the collector's address", demanding a network collector that a
+  5.0 manager does not have. The file transport shipped in 0.8.0, was
+  reviewed across five rounds by the people who needed it, and nobody
+  took the one path through the panel that an operator takes.
+
+  Worse where it was already configured: because a save sends the
+  whole settings object, an installation forwarding to a file **could
+  not save any setting at all**. Geolocation, the status page, ACME,
+  the WAF failure mode — every one refused, for a SIEM field the
+  operator had not touched.
+
+  Either destination is now valid, or both. Neither is still refused,
+  because that really is forwarding to nowhere.
+
+- **A bad event-file path is refused where it is typed.** **Test**
+  validated the path and **Save** did not, so a path Test would reject
+  could be stored and look accepted — the only later sign a warning in
+  the log when the first event failed to write.
+
+- **The forwarding settings no longer lead with a dead transport.**
+  The section opened with a collector address, a port pre-filled with
+  514 and a UDP selector, and put the file last under "Also write
+  events to a file" — teaching the layout that the network is the path
+  and the file an extra. On Wazuh 5.0 it is the other way round. The
+  file comes first now, with where it lands on the host, what reads
+  it, and why the network boxes below it reach nothing on 5.0. The
+  test button matches the other buttons on the page, and the pointer
+  to the decoders names `integrations/wazuh5/` as well as the 4.x one.
+
 ## v0.8.2 — 2026-12-17
 
 Nothing in the five images changed from 0.8.1 — this release exists so
