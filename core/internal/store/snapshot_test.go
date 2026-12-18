@@ -75,3 +75,69 @@ func TestRestoredColumnsAreBareIdentifiers(t *testing.T) {
 		}
 	}
 }
+
+// Per-host WAF intent must be in the restored set, and it must come
+// after the host it hangs off.
+//
+// It was absent, and absence was not neutral: proxy_host.id cascades to
+// waf_policy, so a cancel deleted the hosts, took every policy row with
+// them, put the hosts back and left the rows gone. A host with no
+// profile then resolved to mode "inactive" -- the WAF stopped
+// inspecting it -- with no audit event, no diff, and a cancel that
+// reported success. Verified on a running host before this was written:
+// one policy row, a pending edit to a DIFFERENT host, cancel, no rows.
+func TestWAFPolicyIsRestoredAndComesAfterItsHost(t *testing.T) {
+	host, policy := -1, -1
+	for i, ct := range configTables {
+		switch ct.Name {
+		case "proxy_host":
+			host = i
+		case "waf_policy":
+			policy = i
+		}
+	}
+	if policy < 0 {
+		t.Fatal("waf_policy is not restored: a cancel cascades it away and puts nothing back, " +
+			"leaving hosts with no WAF row and mode inactive")
+	}
+	if host < 0 {
+		t.Fatal("proxy_host is not in configTables")
+	}
+	if policy < host {
+		t.Errorf("waf_policy is restored at %d, before its host at %d; "+
+			"the insert would violate the foreign key", policy, host)
+	}
+	if len(configTables[policy].Columns) != 0 {
+		t.Error("waf_policy must be restored as whole rows, not by column")
+	}
+}
+
+// Everything that cascades from a restored parent has to be restored
+// too, or the restore destroys it. This is the general form of the
+// waf_policy defect, so a table added later cannot repeat it silently.
+func TestCascadingChildrenOfRestoredTablesAreRestored(t *testing.T) {
+	// Children that proxy_host cascades to, from 0001_init.sql onward.
+	// A new ON DELETE CASCADE reference to a restored table belongs here
+	// and in configTables, or a cancel deletes rows nothing puts back.
+	cascades := map[string][]string{
+		"proxy_host": {"waf_policy", "proxy_host_location", "placement"},
+	}
+	in := func(name string) bool {
+		for _, ct := range configTables {
+			if ct.Name == name {
+				return true
+			}
+		}
+		return false
+	}
+	for parent, children := range cascades {
+		if !in(parent) {
+			continue // not restored, so its delete never runs
+		}
+		for _, c := range children {
+			if !in(c) {
+				t.Errorf("%s is deleted when %s is restored and nothing puts it back", c, parent)
+			}
+		}
+	}
+}

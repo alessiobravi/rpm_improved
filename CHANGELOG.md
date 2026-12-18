@@ -7,6 +7,42 @@ while it is below 1.0: the interface may still change between minor
 versions, and anything that does will be said here plainly rather than
 left for you to find.
 
+## v0.8.6 — 2026-12-18
+
+- **Discarding changes no longer switches a host's WAF off.** The last
+  release stopped a cancel reverting settings it had no business
+  touching. This one stops it destroying per-host WAF intent outright.
+
+  `waf_policy` was not in the restored set, and the omission was not
+  neutral. `waf_policy.proxy_host_id` is `ON DELETE CASCADE` from
+  `proxy_host`, which a restore does delete, so every policy row went
+  with the hosts, the hosts came back, and the rows did not. Neither
+  the old value nor the new one survived: no row.
+
+  A host with a WAF profile was unaffected, because the profile already
+  won. A host without one, protected by its own policy, resolved to
+  mode `inactive` -- the deliberate default for a host nobody has
+  configured, and a silent downgrade for one somebody has. `anti_bot`
+  and `schema_validation` have no profile to fall back to at all and
+  were lost on every host.
+
+  Nothing reported it. A cascade delete inside a restore raises no
+  audit event, so rule 110021 -- the one that watches for protection
+  being weakened -- never fired, because nothing had weakened anything.
+  A row had ceased to exist. The operator discarded a proxy-host edit
+  and got exactly that, with every host still present.
+
+  `waf_policy` is now restored like any other configuration table. For
+  a snapshot taken before this release there is no `waf_policy` key to
+  restore from, so those rows are held across the restore and written
+  back unchanged rather than deleted -- the upgrade path, until one
+  apply has run.
+
+  Verified on a running host in both directions: with an old snapshot
+  the policy survives a cancel; with a fresh one it reverts to the
+  snapshot's value. Found and diagnosed by the Wazuh operators, reading
+  our schema.
+
 ## v0.8.5 — 2026-12-18
 
 - **Discarding changes no longer switches off event forwarding.** This

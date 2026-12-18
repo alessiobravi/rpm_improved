@@ -41,6 +41,16 @@ var configTables = []struct {
 	{"proxy_host_location", "proxy_host_id IN (SELECT id FROM proxy_host WHERE tenant_id = $1)", nil},
 	{"proxy_host_location_backend", "location_id IN (SELECT l.id FROM proxy_host_location l JOIN proxy_host h ON h.id = l.proxy_host_id WHERE h.tenant_id = $1)", nil},
 	{"placement", "proxy_host_id IN (SELECT id FROM proxy_host WHERE tenant_id = $1)", nil},
+	// Per-host WAF intent. It was missing, and the omission did not
+	// merely fail to restore it: proxy_host.id is ON DELETE CASCADE
+	// from here, so the restore deleted proxy_host, took every
+	// waf_policy row with it, put the hosts back and left the rows
+	// gone. Not the old value, not the new one -- no row. A host with
+	// no waf_profile then resolves to mode "inactive", which is the
+	// deliberate default for a host nobody has configured and a silent
+	// downgrade for one somebody has. anti_bot and schema_validation
+	// have no profile to fall back to at all.
+	{"waf_policy", "proxy_host_id IN (SELECT id FROM proxy_host WHERE tenant_id = $1)", nil},
 	{"waf_exception", "tenant_id = $1", nil},
 	{"redirection_host", "tenant_id = $1", nil},
 	{"stream_host", "tenant_id = $1", nil},
@@ -174,6 +184,35 @@ func (s *Store) RestoreConfig(ctx context.Context, tenant int64) (int, error) {
 		return 0, err
 	}
 
+	// A snapshot taken before a table joined configTables has no key for
+	// it -- not an empty list, no key at all. Deleting those rows and
+	// putting nothing back is how waf_policy was lost, so they are held
+	// here and written again afterwards.
+	//
+	// Held, not reverted: a snapshot that never knew about a table cannot
+	// say what it used to contain. Once one apply has run on this version
+	// the key is there and the rows are restored properly, like any other
+	// table. This is the upgrade path, not the steady state.
+	kept := map[string]json.RawMessage{}
+	for _, ct := range configTables {
+		if len(ct.Columns) > 0 {
+			continue // updated in place; nothing is deleted
+		}
+		if _, ok := in[ct.Name]; ok {
+			continue
+		}
+		var raw []byte
+		q := fmt.Sprintf(
+			`SELECT coalesce(jsonb_agg(to_jsonb(x)), '[]'::jsonb) FROM %s x WHERE %s`,
+			ct.Name, ct.Scope)
+		if err := s.Pool.QueryRow(ctx, q, tenant).Scan(&raw); err != nil {
+			return 0, fmt.Errorf("holding %s: %w", ct.Name, err)
+		}
+		if len(raw) > 0 && string(raw) != "[]" {
+			kept[ct.Name] = raw
+		}
+	}
+
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
 		return 0, err
@@ -232,6 +271,23 @@ func (s *Store) RestoreConfig(ctx context.Context, tenant int64) (int, error) {
 		tag, err := tx.Exec(ctx, q, raw)
 		if err != nil {
 			return 0, fmt.Errorf("restoring %s: %w", t.Name, err)
+		}
+		rows += int(tag.RowsAffected())
+	}
+
+	// The held-back rows, in configTables order so a parent is written
+	// before anything pointing at it.
+	for _, ct := range configTables {
+		raw, ok := kept[ct.Name]
+		if !ok {
+			continue
+		}
+		q := fmt.Sprintf(
+			`INSERT INTO %s SELECT * FROM jsonb_populate_recordset(null::%s, $1)`,
+			ct.Name, ct.Name)
+		tag, err := tx.Exec(ctx, q, raw)
+		if err != nil {
+			return 0, fmt.Errorf("putting %s back: %w", ct.Name, err)
 		}
 		rows += int(tag.RowsAffected())
 	}
