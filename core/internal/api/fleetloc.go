@@ -1,7 +1,6 @@
 package api
 
 import (
-	"encoding/json"
 	"net"
 	"net/http"
 
@@ -61,7 +60,7 @@ func (a *API) fleetLocationSave(w http.ResponseWriter, r *http.Request) {
 		// What the operator picked, kept so the box can say it back.
 		Place string `json:"place"`
 	}
-	if derr := json.NewDecoder(r.Body).Decode(&in); derr != nil {
+	if derr := decode(r, &in); derr != nil {
 		fail(w, http.StatusBadRequest, derr)
 		return
 	}

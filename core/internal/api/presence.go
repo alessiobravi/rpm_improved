@@ -1,7 +1,6 @@
 package api
 
 import (
-	"encoding/json"
 	"fmt"
 	"net/http"
 )
@@ -32,7 +31,10 @@ func (a *API) presenceBeat(w http.ResponseWriter, r *http.Request) {
 		Editing     bool   `json:"editing"`
 		Leaving     bool   `json:"leaving"`
 	}
-	_ = json.NewDecoder(r.Body).Decode(&in)
+	if derr := decodeOptional(r, &in); derr != nil {
+		fail(w, http.StatusBadRequest, derr)
+		return
+	}
 	if in.Leaving {
 		_ = a.Svc.Store.PresenceClear(r.Context(), u.ID)
 		writeJSON(w, http.StatusOK, map[string]any{"others": []any{}})

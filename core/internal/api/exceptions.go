@@ -1,7 +1,6 @@
 package api
 
 import (
-	"encoding/json"
 	"net/http"
 
 	"github.com/alessiobravi/rpm_improved/core/internal/auth"
@@ -161,7 +160,7 @@ func (a *API) presetSet(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Enabled bool `json:"enabled"`
 	}
-	if derr := json.NewDecoder(r.Body).Decode(&in); derr != nil {
+	if derr := decode(r, &in); derr != nil {
 		fail(w, http.StatusBadRequest, derr)
 		return
 	}

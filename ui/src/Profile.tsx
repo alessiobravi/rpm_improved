@@ -73,9 +73,17 @@ export function AccountScreen({ onChanged }: { onChanged: () => void }) {
     if (pw.next !== pw.again) { setErr("The two new passwords do not match."); return; }
     setBusy(true); setErr("");
     try {
-      await post("/auth/password", { current: pw.current, next: pw.next });
+      // The field is "new". It read "next" -- the name this component
+      // uses for its own state -- and the server dropped the unknown key
+      // without a word, so every attempt reached SetPassword with an
+      // empty string and came back "password must be at least 12
+      // characters" however long the password typed had been. The
+      // sign-in screen's copy of this form had it right all along.
+      await post("/auth/password", { current: pw.current, new: pw.next });
       setPw({ current: "", next: "", again: "" });
-      notify("ok", "Password changed. Other sessions stay signed in.");
+      // Nor does it leave other sessions alone: changing a password ends
+      // every session, this one included, which is rather the point.
+      notify("ok", "Password changed. Every session was ended, including this one.");
     } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
   };
 

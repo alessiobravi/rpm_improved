@@ -1,7 +1,6 @@
 package api
 
 import (
-	"encoding/json"
 	"net/http"
 	"strings"
 
@@ -25,7 +24,7 @@ func (a *API) preflight(w http.ResponseWriter, r *http.Request) {
 		Port   int    `json:"port"`
 		Domain string `json:"domain"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+	if err := decode(r, &in); err != nil {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}

@@ -7,6 +7,72 @@ while it is below 1.0: the interface may still change between minor
 versions, and anything that does will be said here plainly rather than
 left for you to find.
 
+## v0.8.7 — 2026-12-18
+
+- **The narrow host PATCH no longer reports a change it did not make.**
+  `PATCH /hosts/{id}` decoded leniently and then answered, always,
+  `{"id":N,"pending_apply":true}`. Send it a field belonging to the full
+  host editor -- `client_max_body_size`, say -- and it wrote nothing,
+  returned 200, and said an apply was pending. Nothing in that answer is
+  false on its face. Nothing in it is true either.
+
+  The cost was not the dropped field. A verification of an unrelated fix
+  read that response, believed a change had been recorded, watched a
+  later cancel "revert" a value that had never been set, and reported
+  the fix as working. A lenient decoder turned a test into a story.
+
+  The repair was already in the codebase: `decode` refuses unknown
+  fields and carries a comment saying why -- "Silently ignoring a
+  misspelled key means the setting someone thought they changed never
+  changed, which they discover in production rather than in the
+  response." This handler was not using it. It is now, and a body
+  naming nothing it can change is refused rather than answered.
+
+- **`pending_apply` is now the planner's answer, not a constant.** It
+  read `true` after writing a mode an attached profile overrides, after
+  storing a value identical to the stored one, and after ignoring a
+  field it did not understand. The next apply would then reply "nothing
+  to apply; the fleet already matches this configuration", and the pair
+  read like a lost write. It now comes from the same `Plan` call
+  `/apply` and `/apply/cancel` already make; when that cannot be
+  answered the response says so instead of guessing.
+
+- **Changing your password from the Account screen now works.** It had
+  not. The screen sent `next`; the server reads `new`. The key was
+  dropped without a word, `SetPassword` received an empty string, and
+  the refusal that came back was "password must be at least 12
+  characters" -- however long the password typed had been. The sign-in
+  screen's own copy of the form had always had it right, which is why
+  the forced change at first sign-in worked and this one never did.
+
+  The same screen then said "Password changed. Other sessions stay
+  signed in." Changing a password ends every session, this one
+  included, deliberately: "Anything less is theatre." The message now
+  says so.
+
+  Found while auditing the handlers below, not by anyone using it.
+
+- **Every handler now refuses a field it does not understand.** The
+  `decode` helper has always existed and has always carried its reason;
+  28 of the handlers were not using it. A body naming something the
+  endpoint does not know is now refused, by name, instead of being
+  dropped while the response reports success.
+
+  Endpoints whose body may be absent -- `/apply`, `/apply/cancel`,
+  `/geoip/refresh`, `/presence` -- discarded the decode error entirely,
+  so "nothing was sent" and "something was sent that we ignored" were
+  the same event. They use `decodeOptional`: no body is fine, a
+  misspelled key is not.
+
+  Converting them turned up one more mismatch before it could bite: the
+  blocklist form posted the whole fetched row, `last_count` and `due`
+  included, which would have started failing the moment the endpoint
+  grew strict. It now posts the six fields it can actually edit.
+
+  A test walks every file and fails on a handler that decodes the body
+  directly, naming the file and line. The comment explaining why this
+  matters predates both bugs it would have caught.
+
 ## v0.8.6 — 2026-12-18
 
 - **Discarding changes no longer switches a host's WAF off.** The last

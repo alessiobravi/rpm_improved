@@ -3,7 +3,6 @@ package api
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -163,7 +162,7 @@ func (a *API) geoipSourceSave(w http.ResponseWriter, r *http.Request) {
 		AutoRefresh bool   `json:"auto_refresh"`
 		EveryHours  int    `json:"every_hours"`
 	}
-	if derr := json.NewDecoder(r.Body).Decode(&in); derr != nil {
+	if derr := decode(r, &in); derr != nil {
 		fail(w, http.StatusBadRequest, derr)
 		return
 	}
@@ -192,7 +191,10 @@ func (a *API) geoipRefresh(w http.ResponseWriter, r *http.Request) {
 		// the weekly schedule, reuse a copy under a day old instead.
 		Force bool `json:"force"`
 	}
-	_ = json.NewDecoder(r.Body).Decode(&in)
+	if derr := decodeOptional(r, &in); derr != nil {
+		fail(w, http.StatusBadRequest, derr)
+		return
+	}
 	prov := strings.TrimSpace(in.Provider)
 	if prov == "" {
 		prov, _ = a.Svc.Store.GeoIPProvider(r.Context(), tid)
@@ -276,7 +278,7 @@ func (a *API) geoipSetProvider(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Provider string `json:"provider"`
 	}
-	if derr := json.NewDecoder(r.Body).Decode(&in); derr != nil {
+	if derr := decode(r, &in); derr != nil {
 		fail(w, http.StatusBadRequest, derr)
 		return
 	}

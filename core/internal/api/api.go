@@ -354,8 +354,28 @@ func (a *API) patchHost(w http.ResponseWriter, r *http.Request) {
 		WAFMode    *string `json:"waf_mode"`
 		WAFProfile *int64  `json:"waf_profile_id"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		fail(w, http.StatusBadRequest, err)
+	// A field this endpoint does not know is refused, not ignored.
+	//
+	// It decoded leniently, so PATCH {"client_max_body_size": 1} wrote
+	// nothing, answered 200 and claimed pending_apply. Anyone reading
+	// the response -- a script, an operator, or an engineer verifying a
+	// fix -- was told the change had been recorded. It had not. This is
+	// the narrow endpoint for the two controls the host list offers;
+	// everything else about a host goes through PUT, and asking it to
+	// change anything else is a mistake worth hearing about.
+	//
+	// decode is the house helper and already refuses unknown fields; this
+	// handler just was not using it.
+	if err := decode(r, &body); err != nil {
+		fail(w, http.StatusBadRequest, fmt.Errorf(
+			"%w: this endpoint changes only enabled, waf_mode and waf_profile_id; "+
+				"everything else about a host is set with PUT /hosts/{id}", err))
+		return
+	}
+	// An empty body changed nothing and still reported a pending apply.
+	if body.Enabled == nil && body.WAFMode == nil && body.WAFProfile == nil {
+		fail(w, http.StatusBadRequest, errors.New(
+			"nothing to change: name enabled, waf_mode or waf_profile_id"))
 		return
 	}
 	tid, err := a.tenant(r)
@@ -382,7 +402,29 @@ func (a *API) patchHost(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	// Changing intent does NOT change the edge. An explicit apply does.
-	writeJSON(w, http.StatusOK, map[string]any{"id": id, "pending_apply": true})
+	//
+	// Whether one is NEEDED is answered by the same planner the apply and
+	// cancel endpoints use, not asserted. This said pending_apply: true
+	// unconditionally -- after writing a mode an attached profile
+	// overrides, after storing a value identical to the stored one,
+	// after ignoring a field it did not understand. The next apply then
+	// replied "nothing to apply; the fleet already matches this
+	// configuration", and the pair reads like a lost write or a race
+	// when in truth the first answer was simply a constant.
+	//
+	// It costs one render, which is what /apply and /apply/cancel each
+	// already spend to answer the same question.
+	out := map[string]any{"id": id}
+	if plan, perr := a.Svc.Plan(r.Context(), tid); perr == nil {
+		out["pending_apply"] = plan.Pending
+	} else {
+		// No claim at all beats a confident wrong one. The write did
+		// happen; only the question of what it means for the fleet is
+		// unanswered, and the caller is told which.
+		out["note"] = "the change was recorded; whether the fleet needs an apply " +
+			"could not be determined: " + perr.Error()
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (a *API) dashboard(w http.ResponseWriter, r *http.Request) {
@@ -451,7 +493,10 @@ func (a *API) apply(w http.ResponseWriter, r *http.Request) {
 		// back on its own. Zero is an ordinary, permanent apply.
 		TrialSeconds int `json:"trial_seconds"`
 	}
-	_ = json.NewDecoder(r.Body).Decode(&body)
+	if derr := decodeOptional(r, &body); derr != nil {
+		fail(w, http.StatusBadRequest, derr)
+		return
+	}
 	if body.Message == "" {
 		body.Message = "applied from the web interface"
 	}

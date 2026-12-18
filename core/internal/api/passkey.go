@@ -132,7 +132,7 @@ func (a *API) pkRegFinish(w http.ResponseWriter, r *http.Request) {
 		Name     string          `json:"name"`
 		Response json.RawMessage `json:"response"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	if err := decode(r, &body); err != nil {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
@@ -213,7 +213,7 @@ func (a *API) pkLoginFinish(w http.ResponseWriter, r *http.Request) {
 		Key      string          `json:"key"`
 		Response json.RawMessage `json:"response"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	if err := decode(r, &body); err != nil {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}

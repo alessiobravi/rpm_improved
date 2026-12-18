@@ -44,7 +44,15 @@ export function Blocklists() {
     if (!edit) return;
     setBusy(true);
     try {
-      await post("/blocklists", edit);
+      // Only the fields this endpoint owns. It used to post the whole
+      // row, last_count and due and the fetch results included, which
+      // the server quietly dropped; sending a count back as though it
+      // were a setting is how a save comes to depend on the server
+      // ignoring half of it.
+      await post("/blocklists", {
+        id: edit.id, name: edit.name, url: edit.url, enabled: edit.enabled,
+        refresh_hours: edit.refresh_hours, ttl_hours: edit.ttl_hours,
+      });
       notify("ok", edit.id ? "Saved." : "Added. It is fetched within the hour.");
       setEdit(null); load();
     } catch (e: any) { notify("err", e.message); } finally { setBusy(false); }

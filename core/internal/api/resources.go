@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strconv"
 	"time"
@@ -105,6 +106,21 @@ func decode(r *http.Request, v any) error {
 	d := json.NewDecoder(r.Body)
 	d.DisallowUnknownFields()
 	if err := d.Decode(v); err != nil {
+		return err
+	}
+	return nil
+}
+
+// decodeOptional is decode for an endpoint whose body may be absent
+// altogether. No body at all is fine; a body naming something the
+// endpoint does not know is not.
+//
+// These sites discarded the decode error entirely, which made "nothing
+// was sent" and "something was sent that we ignored" the same event.
+// The first is ordinary. The second is a caller believing it asked for
+// something, and it should hear that it did not.
+func decodeOptional(r *http.Request, v any) error {
+	if err := decode(r, v); err != nil && !errors.Is(err, io.EOF) {
 		return err
 	}
 	return nil
@@ -837,7 +853,10 @@ func (a *API) applyCancel(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Confirm bool `json:"confirm"`
 	}
-	_ = json.NewDecoder(r.Body).Decode(&in)
+	if derr := decodeOptional(r, &in); derr != nil {
+		fail(w, http.StatusBadRequest, derr)
+		return
+	}
 	if !in.Confirm {
 		fail(w, http.StatusBadRequest, errors.New(
 			"this discards every change made since the last apply and cannot be "+
@@ -881,7 +900,7 @@ func (a *API) trialSettingsSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in store.TrialSettings
-	if derr := json.NewDecoder(r.Body).Decode(&in); derr != nil {
+	if derr := decode(r, &in); derr != nil {
 		fail(w, http.StatusBadRequest, derr)
 		return
 	}
@@ -908,7 +927,7 @@ func (a *API) siemTest(w http.ResponseWriter, r *http.Request) {
 		Protocol string `json:"siem_protocol"`
 		File     string `json:"siem_file"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+	if err := decode(r, &in); err != nil {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}

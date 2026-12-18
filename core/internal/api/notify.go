@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
@@ -130,7 +129,7 @@ func (a *API) smtpSave(w http.ResponseWriter, r *http.Request) {
 		Password      string `json:"password"`
 		ClearPassword bool   `json:"clear_password"`
 	}
-	if derr := json.NewDecoder(r.Body).Decode(&in); derr != nil {
+	if derr := decode(r, &in); derr != nil {
 		fail(w, http.StatusBadRequest, derr)
 		return
 	}
@@ -157,7 +156,7 @@ func (a *API) smtpTest(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		To string `json:"to"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+	if err := decode(r, &in); err != nil {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}

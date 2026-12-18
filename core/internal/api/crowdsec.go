@@ -1,7 +1,6 @@
 package api
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -364,7 +363,7 @@ func (a *API) csMute(w http.ResponseWriter, r *http.Request) {
 		Origin  string `json:"origin"`
 		Enabled bool   `json:"enabled"`
 	}
-	if derr := json.NewDecoder(r.Body).Decode(&in); derr != nil {
+	if derr := decode(r, &in); derr != nil {
 		fail(w, http.StatusBadRequest, derr)
 		return
 	}
@@ -410,7 +409,7 @@ func (a *API) blSave(w http.ResponseWriter, r *http.Request) {
 		RefreshHours int    `json:"refresh_hours"`
 		TTLHours     int    `json:"ttl_hours"`
 	}
-	if derr := json.NewDecoder(r.Body).Decode(&in); derr != nil {
+	if derr := decode(r, &in); derr != nil {
 		fail(w, http.StatusBadRequest, derr)
 		return
 	}
@@ -479,7 +478,7 @@ func (a *API) agentBind(w http.ResponseWriter, r *http.Request) {
 		AgentID string `json:"agent_id"`
 		NodeID  *int64 `json:"node_id"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+	if err := decode(r, &in); err != nil {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
@@ -513,7 +512,7 @@ func (a *API) csClearOrigin(w http.ResponseWriter, r *http.Request) {
 		Origin   string `json:"origin"`
 		Scenario string `json:"scenario"`
 	}
-	if derr := json.NewDecoder(r.Body).Decode(&in); derr != nil {
+	if derr := decode(r, &in); derr != nil {
 		fail(w, http.StatusBadRequest, derr)
 		return
 	}

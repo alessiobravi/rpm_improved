@@ -249,7 +249,7 @@ func (a *API) authBootstrap(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct{ Name, Email, Password string }
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	if err := decode(r, &body); err != nil {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
@@ -283,7 +283,7 @@ func (a *API) startSession(w http.ResponseWriter, r *http.Request, u *store.User
 
 func (a *API) authLogin(w http.ResponseWriter, r *http.Request) {
 	var body struct{ Email, Password string }
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	if err := decode(r, &body); err != nil {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
@@ -335,7 +335,7 @@ func (a *API) authTOTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct{ Code string }
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	if err := decode(r, &body); err != nil {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
@@ -401,7 +401,7 @@ func (a *API) totpConfirm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct{ Code string }
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	if err := decode(r, &body); err != nil {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
@@ -423,7 +423,7 @@ func (a *API) changePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct{ Current, New string }
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	if err := decode(r, &body); err != nil {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
@@ -495,7 +495,7 @@ func (a *API) profileSave(w http.ResponseWriter, r *http.Request) {
 		ShowTips *bool           `json:"show_tips"`
 		Windows  json.RawMessage `json:"window_prefs"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+	if err := decode(r, &in); err != nil {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}

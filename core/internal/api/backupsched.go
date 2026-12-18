@@ -1,7 +1,6 @@
 package api
 
 import (
-	"encoding/json"
 	"net/http"
 
 	"github.com/alessiobravi/rpm_improved/core/internal/store"
@@ -42,7 +41,7 @@ func (a *API) backupSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in store.BackupSchedule
-	if derr := json.NewDecoder(r.Body).Decode(&in); derr != nil {
+	if derr := decode(r, &in); derr != nil {
 		fail(w, http.StatusBadRequest, derr)
 		return
 	}

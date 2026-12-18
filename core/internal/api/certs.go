@@ -1,7 +1,6 @@
 package api
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
 	"strconv"
@@ -149,7 +148,7 @@ func (a *API) renameCert(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Name string `json:"nice_name"`
 	}
-	if derr := json.NewDecoder(r.Body).Decode(&in); derr != nil {
+	if derr := decode(r, &in); derr != nil {
 		fail(w, http.StatusBadRequest, derr)
 		return
 	}
@@ -172,7 +171,7 @@ func (a *API) replaceCert(w http.ResponseWriter, r *http.Request) {
 		CertPEM string `json:"cert_pem"`
 		KeyPEM  string `json:"key_pem"`
 	}
-	if derr := json.NewDecoder(r.Body).Decode(&in); derr != nil {
+	if derr := decode(r, &in); derr != nil {
 		fail(w, http.StatusBadRequest, derr)
 		return
 	}
