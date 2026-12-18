@@ -20,7 +20,7 @@ curl -fsSL https://raw.githubusercontent.com/alessiobravi/rpm_improved/main/inst
 It notices the `compose.yaml` and `.env` already there, so it upgrades
 that installation rather than nesting a new one underneath it. Your
 `.env`, database, certificates and volumes are untouched; only the
-images move. Add `-s -- --version 0.8.3` to land on a specific release
+images move. Add `-s -- --version 0.8.4` to land on a specific release
 instead of the newest.
 
 Equivalent, without fetching the script:
@@ -42,8 +42,8 @@ They are separate things, and either can be pinned:
 | What you want | How |
 |---|---|
 | newest of both | the command above |
-| a fixed release, newest script | `… \| sh -s -- --version 0.8.3` |
-| both fixed | fetch `…/rpm_improved/v0.8.3/install.sh` and pass `--version 0.8.3` |
+| a fixed release, newest script | `… \| sh -s -- --version 0.8.4` |
+| both fixed | fetch `…/rpm_improved/v0.8.4/install.sh` and pass `--version 0.8.4` |
 
 A release tag's copy of the script is frozen at that release, so it is
 the one to use when an install has to be reproducible.
@@ -153,7 +153,7 @@ and upgrades the images.
 
 | Option | What it does |
 |---|---|
-| `--version 0.8.3` | a specific release instead of the newest |
+| `--version 0.8.4` | a specific release instead of the newest |
 | `--dir /opt/rpm` | somewhere other than `./rpm-improved` |
 | `--http-port 8080` | publish HTTP on another port |
 | `--https-port 8443` | publish HTTPS on another port |

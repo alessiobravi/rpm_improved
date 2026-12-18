@@ -7,7 +7,29 @@ while it is below 1.0: the interface may still change between minor
 versions, and anything that does will be said here plainly rather than
 left for you to find.
 
-## Unreleased
+## v0.8.4 — 2026-12-18
+
+- **A feed that stops is no longer the quietest thing in the process.**
+  Forwarding went off on a running installation and stayed off for
+  eighteen and a half hours with nothing said anywhere. `siem_enabled`
+  had become NULL while `siem_file` stayed set: forwarding off, a
+  destination still configured, nothing failed, so nothing logged.
+  The database kept recording attacks, the file was still there, the
+  panel still showed a path. The only symptom was a line count that
+  stopped moving, found while re-measuring a probe rate for a
+  documentation fix.
+
+  A destination configured with forwarding off is a contradiction, not
+  a configuration, and it is now reported at WARN -- on that state at
+  startup, and on every on/off transition, once per change rather than
+  once per twenty-second reload.
+
+  This does not explain the NULL. No path in this repository writes
+  one: the settings upsert coalesces every nullable column precisely
+  to stop a partial save clearing what it did not mention, and the two
+  other writers touch only their own fields. That remains open. What
+  is closed is the silence.
+
 
 - **The Wazuh agent goes on the control-plane host, and one is enough.**
   The integration guide said "an agent on the proxy host", which holds

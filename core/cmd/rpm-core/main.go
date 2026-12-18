@@ -493,6 +493,20 @@ func cmdServe() error {
 	go func() {
 		t := time.NewTicker(20 * time.Second)
 		defer t.Stop()
+		// What forwarding looked like last time round, so a change is
+		// reported once instead of every twenty seconds.
+		//
+		// This exists because the feed went quiet for eighteen hours and
+		// nothing anywhere said so. siem_enabled had become NULL while
+		// siem_file stayed set: forwarding off, a destination still
+		// configured, no error to log because nothing had failed. The
+		// panel showed a file, the file existed, the database kept
+		// recording attacks, and the only sign was a line count that
+		// stopped moving. Whatever writes that NULL -- and no path in
+		// this repository does -- a feed that stops must not be the
+		// quietest thing in the process.
+		var known bool
+		var last siem.Settings
 		apply := func() {
 			set, serr := s.Settings(ctx, tid)
 			if serr != nil {
@@ -517,6 +531,28 @@ func cmdServe() error {
 			if set.SIEMFile != nil {
 				cfg.File = *set.SIEMFile
 			}
+			// A destination with forwarding switched off is a
+			// contradiction, not a configuration: somebody named a
+			// file or a collector and nothing is being sent there.
+			// Said at WARN because the alternative is silence, which
+			// is what cost us those eighteen hours.
+			dest := cfg.File != "" || cfg.Host != ""
+			if known && (last.Enabled != cfg.Enabled || last.File != cfg.File || last.Host != cfg.Host) {
+				switch {
+				case !cfg.Enabled && dest:
+					log.Warn("event forwarding is OFF while a destination is still configured; nothing is being sent",
+						"file", cfg.File, "collector", cfg.Host)
+				case !cfg.Enabled:
+					log.Info("event forwarding switched off")
+				default:
+					log.Info("event forwarding is on", "file", cfg.File, "collector", cfg.Host)
+				}
+			}
+			if !known && !cfg.Enabled && dest {
+				log.Warn("event forwarding is OFF while a destination is configured; nothing is being sent",
+					"file", cfg.File, "collector", cfg.Host)
+			}
+			known, last = true, cfg
 			fwd.Configure(cfg)
 		}
 		apply()
