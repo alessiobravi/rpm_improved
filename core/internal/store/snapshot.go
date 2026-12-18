@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 )
 
 // configTables is exactly what a cancel puts back, parents first.
@@ -16,33 +17,73 @@ import (
 //
 // scope is how a row is tied to a tenant. Child tables have no
 // tenant_id of their own and are reached through their parent.
+//
+// columns, when set, means the row is NOT replaced: only these columns
+// are put back, and the rest of the row is left exactly as it is. One
+// table needs that, for a reason worth writing down. See
+// tenantSettingConfigColumns.
 var configTables = []struct {
-	Name  string
-	Scope string
+	Name    string
+	Scope   string
+	Columns []string
 }{
-	{"upstream", "tenant_id = $1"},
-	{"upstream_server", "upstream_id IN (SELECT id FROM upstream WHERE tenant_id = $1)"},
-	{"cache_profile", "tenant_id = $1"},
-	{"waf_profile", "tenant_id = $1"},
-	{"certificate", "tenant_id = $1"},
-	{"client_ca", "tenant_id = $1"},
-	{"dns_provider", "tenant_id = $1"},
-	{"access_list", "tenant_id = $1"},
-	{"access_list_auth", "access_list_id IN (SELECT id FROM access_list WHERE tenant_id = $1)"},
-	{"access_list_client", "access_list_id IN (SELECT id FROM access_list WHERE tenant_id = $1)"},
-	{"proxy_host", "tenant_id = $1"},
-	{"proxy_host_location", "proxy_host_id IN (SELECT id FROM proxy_host WHERE tenant_id = $1)"},
-	{"proxy_host_location_backend", "location_id IN (SELECT l.id FROM proxy_host_location l JOIN proxy_host h ON h.id = l.proxy_host_id WHERE h.tenant_id = $1)"},
-	{"placement", "proxy_host_id IN (SELECT id FROM proxy_host WHERE tenant_id = $1)"},
-	{"waf_exception", "tenant_id = $1"},
-	{"redirection_host", "tenant_id = $1"},
-	{"stream_host", "tenant_id = $1"},
-	{"dead_host", "tenant_id = $1"},
-	{"tenant_setting", "tenant_id = $1"},
-	{"setting", "tenant_id = $1"},
-	{"crowdsec_muted_origin", "tenant_id = $1"},
-	{"blocklist_source", "tenant_id = $1"},
-	{"geoip_source", "tenant_id = $1"},
+	{"upstream", "tenant_id = $1", nil},
+	{"upstream_server", "upstream_id IN (SELECT id FROM upstream WHERE tenant_id = $1)", nil},
+	{"cache_profile", "tenant_id = $1", nil},
+	{"waf_profile", "tenant_id = $1", nil},
+	{"certificate", "tenant_id = $1", nil},
+	{"client_ca", "tenant_id = $1", nil},
+	{"dns_provider", "tenant_id = $1", nil},
+	{"access_list", "tenant_id = $1", nil},
+	{"access_list_auth", "access_list_id IN (SELECT id FROM access_list WHERE tenant_id = $1)", nil},
+	{"access_list_client", "access_list_id IN (SELECT id FROM access_list WHERE tenant_id = $1)", nil},
+	{"proxy_host", "tenant_id = $1", nil},
+	{"proxy_host_location", "proxy_host_id IN (SELECT id FROM proxy_host WHERE tenant_id = $1)", nil},
+	{"proxy_host_location_backend", "location_id IN (SELECT l.id FROM proxy_host_location l JOIN proxy_host h ON h.id = l.proxy_host_id WHERE h.tenant_id = $1)", nil},
+	{"placement", "proxy_host_id IN (SELECT id FROM proxy_host WHERE tenant_id = $1)", nil},
+	{"waf_exception", "tenant_id = $1", nil},
+	{"redirection_host", "tenant_id = $1", nil},
+	{"stream_host", "tenant_id = $1", nil},
+	{"dead_host", "tenant_id = $1", nil},
+	{"tenant_setting", "tenant_id = $1", tenantSettingConfigColumns},
+	{"setting", "tenant_id = $1", nil},
+	{"crowdsec_muted_origin", "tenant_id = $1", nil},
+	{"blocklist_source", "tenant_id = $1", nil},
+	{"geoip_source", "tenant_id = $1", nil},
+}
+
+// tenantSettingConfigColumns is the part of tenant_setting that a cancel
+// may put back: the columns that reach the rendered configuration.
+//
+// The rest of that row is not configuration at all. It is how the
+// installation is set up -- where events are forwarded, whether
+// certificates are issued, whether the status page is on -- and none of
+// it is rendered into nginx or waits on an apply.
+//
+// Restoring the whole row cost eighteen and a half hours of silence.
+// Someone edited a proxy host, thought better of it, and pressed
+// Discard changes. The snapshot went back verbatim, siem_enabled with
+// it, and because the snapshot predated the day forwarding was switched
+// on, forwarding went off. Eight seconds later the feed stopped. Nothing
+// failed: a cancel had succeeded, and the panel's own wording -- discard
+// every change made since the last apply -- was literally true. It is
+// read as "discard my host edit", because that is what the operator
+// just did.
+//
+// The worse case is not the feed. global_allowlist and trusted_proxies
+// ARE in this list, because they render, so a cancel still reverts them
+// -- which is correct, and is why tightening an allowlist and then
+// cancelling an unrelated host edit still needs to be understood as one
+// operation. Taking SIEM, ACME and the status page out of a cancel's
+// reach does not make that safe; it stops the unrelated half.
+var tenantSettingConfigColumns = []string{
+	"geoip_database",
+	"geoip_sha256",
+	"geoip_updated_at",
+	"global_allowlist",
+	"trusted_proxies",
+	"waf_fail_mode",
+	"waf_fail_open_ms",
 }
 
 // Deliberately NOT restored, and worth saying why:
@@ -143,6 +184,12 @@ func (s *Store) RestoreConfig(ctx context.Context, tenant int64) (int, error) {
 	// points at it.
 	for i := len(configTables) - 1; i >= 0; i-- {
 		t := configTables[i]
+		// A column-scoped table is updated in place below, never
+		// emptied: deleting the row would take the settings that are
+		// not configuration with it, which is the whole defect.
+		if len(t.Columns) > 0 {
+			continue
+		}
 		q := fmt.Sprintf(`DELETE FROM %s x WHERE %s`, t.Name, t.Scope)
 		if _, err := tx.Exec(ctx, q, tenant); err != nil {
 			return 0, fmt.Errorf("clearing %s: %w", t.Name, err)
@@ -153,6 +200,27 @@ func (s *Store) RestoreConfig(ctx context.Context, tenant int64) (int, error) {
 	for _, t := range configTables {
 		raw, ok := in[t.Name]
 		if !ok || len(raw) == 0 || string(raw) == "[]" || string(raw) == "null" {
+			continue
+		}
+		// Column-scoped: put back only what renders, and leave the
+		// rest of the row alone. The snapshot blob is unchanged, so
+		// one taken before this existed restores correctly too -- it
+		// holds every column either way and this reads the subset.
+		if len(t.Columns) > 0 {
+			set := make([]string, 0, len(t.Columns))
+			for _, c := range t.Columns {
+				set = append(set, fmt.Sprintf("%s=s.%s", c, c))
+			}
+			q := fmt.Sprintf(
+				`UPDATE %s x SET %s
+				 FROM jsonb_populate_recordset(null::%s, $2) s
+				 WHERE x.tenant_id = $1 AND s.tenant_id = $1`,
+				t.Name, strings.Join(set, ", "), t.Name)
+			tag, err := tx.Exec(ctx, q, tenant, raw)
+			if err != nil {
+				return 0, fmt.Errorf("restoring %s: %w", t.Name, err)
+			}
+			rows += int(tag.RowsAffected())
 			continue
 		}
 		// By name, not by position: a migration that adds a column

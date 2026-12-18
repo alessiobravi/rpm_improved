@@ -7,6 +7,42 @@ while it is below 1.0: the interface may still change between minor
 versions, and anything that does will be said here plainly rather than
 left for you to find.
 
+## v0.8.5 — 2026-12-18
+
+- **Discarding changes no longer switches off event forwarding.** This
+  is what caused the eighteen-hour silence v0.8.4 made audible.
+
+  `tenant_setting` was in the list of tables a cancel puts back, and a
+  cancel replaces whole rows: `DELETE`, then re-`INSERT` from the
+  snapshot taken at the last apply. Only five of that table's columns
+  are configuration. The rest describe how the installation is set up
+  -- where events go, whether certificates are issued, whether the
+  status page is on -- and none of it renders or waits on an apply.
+
+  So somebody edited a proxy host, thought better of it, pressed
+  **Discard changes**, and the whole row went back to a snapshot that
+  predated the day forwarding was switched on. Forwarding stopped
+  eight seconds later. Nothing failed; a cancel had succeeded. The
+  confirmation said "discard every change made since the last apply",
+  which was true, and which an operator reads as "discard my host
+  edit", because that is what they just did.
+
+  A cancel now puts back only the columns that reach the rendered
+  configuration: the GeoIP database, the global allowlist, trusted
+  proxies, and the WAF failure mode and timeout. **The allowlist and
+  trusted proxies are still reverted** -- they render, and tightening
+  one then cancelling an unrelated edit is still one operation to
+  understand. What a cancel no longer touches is SIEM forwarding,
+  ACME, the status page and the trial settings.
+
+  Snapshots taken before this restore correctly: the blob is unchanged
+  and holds every column either way, and the restore now reads a
+  subset of it.
+
+  Diagnosed by the Wazuh operators from three facts we had called
+  irreconcilable, including a stored timestamp that appeared to move
+  backwards. It moves backwards because it is restored verbatim.
+
 ## v0.8.4 — 2026-12-18
 
 - **A feed that stops is no longer the quietest thing in the process.**
