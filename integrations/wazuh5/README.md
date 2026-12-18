@@ -90,8 +90,11 @@ non-root read fails.
 
 That is deliberate as far as the mode goes: it is a feed of which
 addresses attacked which sites, and nothing else on the host has
-business reading it. Wazuh's logcollector runs as root, so this is
-normally a non-issue. If yours is confined to the `wazuh` user, you
+business reading it. A logcollector running as root reads it with
+nothing further needed. We had written that yours does; that was our
+inference from the common case and not something we checked on your
+deployment, so take your own answer over this document's. If yours is
+confined to the `wazuh` user, you
 cannot fix it by adding that user to a named group, because the group
 has no name here — add it to gid `65533` numerically, or use the bind
 mount below and own the directory however your agent needs. Worth
@@ -268,10 +271,18 @@ matched it:
   `url.domain` is `127.0.0.1:8081`, which is exactly the bare-IP
   pattern that rule looks for.
 
-Measured on a two-node lab, not estimated: **6 probes a minute, 8,640
-a day**, each matching both rules — about **17,000 findings a day**,
-half of them high, every one our own plumbing reporting that
-protection had failed.
+Measured, not estimated: **6 probes a minute, 8,640 a day**, each
+matching both rules — about **17,000 findings a day**, half of them
+high, every one our own plumbing reporting that protection had failed.
+
+That figure does not scale with your installation. The probe is a
+single request to one loopback endpoint on the control plane
+(`/__rpm/probe` on `127.0.0.1:8081`), not one per site and not one per
+node, so a deployment with nine frontends generates the same six a
+minute as a deployment with one. An earlier draft of this document
+said the figure came from a two-node lab, which was wrong in a way
+worth correcting rather than quietly dropping: it invited you to
+double it, and there is nothing here to double.
 
 The same shape as 110021 on `host.update`, on the two other rules that
 must not be noisy.

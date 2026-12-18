@@ -25,6 +25,19 @@ left for you to find.
   one Wazuh agent, and it belongs where `rpm-core` runs. Said in the
   guide and in the forwarding panel.
 
+- **Two claims in the Wazuh 5.0 guide corrected.** It said the probe
+  figure was "measured on a two-node lab". The lab has one node, and
+  the probe is one request to a single loopback endpoint on the
+  control plane -- not one per node, not one per site -- so the figure
+  is the same on nine frontends as on one. As written it invited a
+  reader to double a number with nothing to double.
+
+  It also stated that Wazuh's logcollector runs as root. That was our
+  inference from the common case, presented as fact about somebody
+  else's deployment, in the one section where being wrong means the
+  file cannot be read at all. It now says what we actually know and
+  defers to the operator.
+
 ## v0.8.3 — 2026-12-17
 
 - **The panel could not save the only transport Wazuh 5.0 accepts.**
