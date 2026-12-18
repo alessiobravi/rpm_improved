@@ -26,7 +26,7 @@ is not evidence here.
 Our thanks to the Wazuh operator who tested this rather than assuming
 it, and told us.
 
-## Transport: an agent on the proxy host
+## Transport: an agent on the control-plane host
 
 RPM writes events to a file; a Wazuh agent on the same host reads it
 and ships them over mutual TLS. This is the only path a 5.0 manager
@@ -34,6 +34,22 @@ accepts, and it is better than the syslog design it replaces: nothing
 on the wire can forge an event into your SIEM, no inbound port is
 opened at either end, and a stalled feed shows up as a disconnected
 agent instead of as silence.
+
+**One agent, on the host that runs `rpm-core`.** Not on each frontend.
+Every proxy's open-appsec agent ships what it sees to the control
+plane on 1514, and the control plane is the only component that writes
+the event file -- node agents never write one. So a deployment with
+one frontend or with nine needs exactly one Wazuh agent, and it goes
+where `rpm-core` runs.
+
+This matters when the control plane and the proxies are on different
+hosts, which is the normal shape once you have more than one frontend.
+An agent enrolled on a frontend finds no file there and reports
+nothing, and nothing on either side says why: the frontend is working,
+the feed is being written, and the agent is tailing a path that will
+never exist. Until 0.8.3 this document said "an agent on the proxy
+host", which is true only when the two share a machine -- as they do
+on the lab it was written from.
 
 **On the host rather than in a container**, because a Wazuh agent is a
 host agent: file integrity, SCA, rootcheck and the system's own logs
@@ -108,7 +124,8 @@ fixed and the volume is what decides where it lands on the host.
 The file is one JSON object per line with **no syslog header**, rolled
 over at 64 MB keeping one previous generation.
 
-**On the agent side** — `/var/ossec/etc/ossec.conf` on the proxy host:
+**On the agent side** — `/var/ossec/etc/ossec.conf` on the host that
+runs `rpm-core`:
 
 ```xml
 <localfile>
@@ -341,7 +358,8 @@ Defect 1 — two different vocabularies, in the same event.
 That inverts the obvious order: the enrolment has to come first,
 because nothing else can be checked without it.
 
-1. Enrol the agent on the proxy host and confirm it is connected.
+1. Enrol the agent on the control-plane host and confirm it is
+   connected.
 2. Load the decoder and the rules.
 3. Feed `sample-events.json` through, or press **Test** in RPM.
 4. **Query the indexer for `event.module: "rpm-improved"`.**

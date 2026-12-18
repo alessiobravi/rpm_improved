@@ -338,6 +338,14 @@ export function SettingsScreen({ onChanged }: { onChanged: () => void }) {
           <li>That agent ships to your manager over mutual TLS on port 1517.</li>
         </ol>
         <p className="hint">
+          <b>One agent, here — not one per frontend.</b> Every proxy sends what
+          open-appsec saw to this control plane, and this is the only component
+          that writes the file. Nine frontends still need one Wazuh agent, on the
+          host serving this page. An agent enrolled on a frontend instead finds
+          no file there and reports nothing, while the frontend itself looks
+          perfectly healthy.
+        </p>
+        <p className="hint">
           <b>So there is no Wazuh address, and no enrolment, in this panel.</b> Nothing
           here would use them. The manager&rsquo;s address lives in the agent&rsquo;s own
           config, and the agent registers itself with a single-use token your Wazuh

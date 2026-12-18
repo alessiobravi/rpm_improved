@@ -7,6 +7,24 @@ while it is below 1.0: the interface may still change between minor
 versions, and anything that does will be said here plainly rather than
 left for you to find.
 
+## Unreleased
+
+- **The Wazuh agent goes on the control-plane host, and one is enough.**
+  The integration guide said "an agent on the proxy host", which holds
+  only when `rpm-core` and the proxy share a machine — as they do on
+  the lab it was written from. Split them, the normal shape once there
+  is more than one frontend, and that instruction puts the agent
+  somewhere no event file is ever written. It finds nothing, reports
+  nothing, and nothing on either side explains why: the frontend is
+  serving traffic, the feed is filling, and the agent is tailing a path
+  that will never exist.
+
+  Every proxy ships what open-appsec saw to the control plane on 1514,
+  and the control plane is the only component that writes the file —
+  node agents never write one. One frontend or nine, there is exactly
+  one Wazuh agent, and it belongs where `rpm-core` runs. Said in the
+  guide and in the forwarding panel.
+
 ## v0.8.3 — 2026-12-17
 
 - **The panel could not save the only transport Wazuh 5.0 accepts.**
