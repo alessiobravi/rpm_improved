@@ -7,10 +7,41 @@ while it is below 1.0: the interface may still change between minor
 versions, and anything that does will be said here plainly rather than
 left for you to find.
 
-## v0.9.0 — unreleased
+## v0.9.0 — 20 December 2026
 
 Multiple tenants, with people in them, and a platform owner who decides
 what each tenant may use.
+
+### Before you upgrade
+
+Three changes can stop something that works today. None of them
+announces itself at run time, so they are listed here rather than left
+to be discovered.
+
+**If you forward to a SIEM over syslog, it will stop.** The transport is
+removed. Settings keeps `siem_host`, `siem_port` and `siem_protocol` as
+dormant columns, and the server ignores them: no error, no warning, no
+events. Point your collector at the event file instead -- it is one JSON
+object per line, which Filebeat, Fluent Bit, Vector, Splunk's forwarder
+and rsyslog's `imfile` all read. Everything a Wazuh agent does with that
+file, those do too.
+
+**If you have loaded our Wazuh content, reload all of it.** Every rule id
+changed, the decoder gained an id, and `integration.json` did not exist
+before this release. Old ids are not aliased; a manager holding the
+previous set has fifteen rules that no longer correspond to anything we
+ship.
+
+**If you run a Wazuh 4.x manager, this release has nothing for you.**
+Support is removed, not deprecated. 4.x cannot consume the Sigma content,
+and the syslog receiver it would have needed was removed by Wazuh in
+5.0.
+
+One addition is worth making on purpose: to let the SIEM screen report on
+the agent, `deploy/compose.yaml` mounts `/var/ossec/var/run` read-only
+and adds the `wazuh` group. Confirm the gid with `getent group wazuh`.
+Neither is required -- without them the panel says it cannot see, which
+is accurate.
 
 ### Wazuh, and only Wazuh 5.0
 

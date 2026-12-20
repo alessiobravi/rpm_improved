@@ -1,7 +1,7 @@
 # RPM Improved — reference deployment.
 #
 # Upgrading is one variable (ADR-009):
-#   RPM_VERSION=0.8.7 docker compose pull && docker compose up -d
+#   RPM_VERSION=0.9.0 docker compose pull && docker compose up -d
 #
 # Optional profiles:
 #   --profile learning       open-appsec local learning + tuning
@@ -260,6 +260,16 @@ services:
       - policy:/ext/appsec
       - nginx-logs:/var/log/nginx:ro     # log collector for rollups
       - certs:/var/lib/rpm/certs
+    # The agent keeps /var/ossec/var/run as root:wazuh drwxrwx---, so an
+    # unprivileged container cannot read it by virtue of the mount alone.
+    # Without this the SIEM panel reports "cannot see the agent" on a
+    # perfectly healthy host -- honest, and useless.
+    #
+    # 988 is the gid the Wazuh packages create. Check it with
+    # `getent group wazuh` and change this if yours differs; a wrong gid
+    # costs nothing but the panel staying blank.
+    group_add:
+      - "988"
     networks: [control, management]
 
   rpm-db:
