@@ -3,6 +3,7 @@ import { CSConsole } from "./CSConsole";
 import { Sec, Section, Pill, Loading, Empty, Field, Toggle } from "./ui";
 import { MailRelay } from "./Alerts";
 import { AgentPanel } from "./AgentPanel";
+import { SiemSetup } from "./SiemSetup";
 import { notify, useErrorToast } from "./Toasts";
 import { useDirtyForm, SaveBar } from "./Dirty";
 import { get, post, put, del, Unauthorized,
@@ -327,6 +328,7 @@ export function SettingsScreen({ onChanged }: { onChanged: () => void }) {
               answers itself in two state files that anybody with a
               shell could read. So we read them. */}
           <AgentPanel feed={siemFile} />
+          <SiemSetup feed={siemFile} />
 
           <p className="hint">
             <b>One agent, on this host — not one per frontend.</b> Every proxy

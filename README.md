@@ -139,7 +139,7 @@ an incident.
 ## What it does
 
 - **Proves a rollout, or undoes it** — render, validate, stage,
-  activate, attack on purpose, roll back on failure. Drift detection
+  activate, prove blocking, roll back on failure. Drift detection
   names a hand-edit on any node. [More](docs/FEATURES.md)
 - **Protection per site** — CrowdSec or open-appsec, one engine per
   host, tagged by mode, with request bodies inspected through a mirror
