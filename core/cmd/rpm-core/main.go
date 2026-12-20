@@ -472,13 +472,14 @@ func cmdServe() error {
 				if host != "" {
 					nodeID = s.NodeByAddress(ctx, tid, host)
 				}
-				if err := s.InsertWAFEvent(ctx, tid, store.WAFEventIn{
+				obs, err := s.InsertWAFEvent(ctx, tid, store.WAFEventIn{
 					At: e.At, NodeID: nodeID, AgentID: e.AgentID, Host: e.Host, SourceIP: e.SourceIP,
 					Method: e.Method, URI: e.URI, Action: e.Action, Severity: e.Severity,
 					Confidence: e.Confidence, AttackType: e.AttackType, Matched: e.Matched,
 					EventID: e.EventID, Sample: e.Sample, Location: e.Location,
 					Rule: e.Rule, Practice: e.Practice, Threat: e.Threat, Raw: e.Raw,
-				}); err != nil {
+				})
+				if err != nil {
 					log.Error("storing an attack event failed", "err", err)
 				}
 				// Pushed to any open screen. A live feed that polls
@@ -505,6 +506,21 @@ func cmdServe() error {
 					"uri": e.URI, "method": e.Method, "event_id": e.EventID,
 					"matched": e.Matched, "rule": e.Rule, "practice": e.Practice,
 					"threat_level": e.Threat,
+				}
+				// WHICH frontend saw it.
+				//
+				// Several nginx nodes can report to one control plane, and
+				// the control plane is the only thing that writes this
+				// file -- so a collector sees one agent and, without this,
+				// nine indistinguishable sources. "host" above is the site
+				// that was attacked, not the proxy that saw it.
+				//
+				// The id travels with the name because a node renamed in
+				// RPM would otherwise break correlation with everything
+				// already indexed under the old name.
+				if obs != nil {
+					out["node"] = obs.Name
+					out["node_id"] = obs.ID
 				}
 				if store.IsInternalURI(e.URI) {
 					fwd.Probe(out)

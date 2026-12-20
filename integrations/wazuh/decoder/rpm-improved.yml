@@ -82,6 +82,27 @@ normalize:
       - rule.name: $_rpm.rule
       - rule.category: $_rpm.attack_type
       - rule.ruleset: $_rpm.practice
+      # WHICH frontend saw the traffic.
+      #
+      # observer, not agent: the agent is the transport and the frontend
+      # is the witness. agent.name stays the control-plane agent that
+      # shipped this, because that is what it is -- several nginx nodes
+      # report to one control plane and only the control plane writes the
+      # file. Pushing a frontend into agent.name would make
+      # wazuh.agent.host.hostname a lie about provenance the moment a
+      # second frontend existed.
+      #
+      # All three paths verified against the live mapping on
+      # .ds-wazuh-events-v5-security-000001, keyword: the index is
+      # strict_allow_templates and an unlisted path is rejected, not
+      # merely unmatched.
+      #
+      # serial_number carries the node id. The name moves when somebody
+      # renames a node; the id does not, so events indexed under the old
+      # name stay correlatable with the ones after it.
+      - observer.name: $_rpm.node
+      - observer.type: proxy
+      - observer.serial_number: $_rpm.node_id
       - rule.description: $_rpm.matched
       - event.risk_score: $_rpm.threat_level
       # log.level is keyword, so the word belongs here.

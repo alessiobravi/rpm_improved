@@ -91,9 +91,46 @@ def main() -> int:
     if missing:
         return 1
 
+    # And every FIELD in the sample must be read by the decoder at all.
+    #
+    # The check above compares enumerated values -- severity, confidence,
+    # event -- and says nothing about a field the sample carries and the
+    # decoder never mentions. Adding `node` to the sample and forgetting
+    # it in the decoder would have passed, which is the same shape of hole
+    # the value check was written to close.
+    decoder_text = DECODER.read_text()
+    sample_fields = set()
+    for line in SAMPLE.read_text().splitlines():
+        line = line.strip()
+        if line:
+            sample_fields |= set(json.loads(line))
+    # `product` is matched on, not mapped: it selects our events and is
+    # deliberately absent from the document.
+    #
+    # Matched on a word boundary, not as a substring. `$_rpm.node` occurs
+    # inside `$_rpm.node_id`, so a plain `in` test reported the node
+    # mapping present after it had been deleted -- this check's first run
+    # against a deliberately broken decoder passed, which is the defect it
+    # exists to catch, in the check itself.
+    unread = sorted(
+        f for f in sample_fields
+        if f != "product"
+        and not re.search(r"\$_rpm\.%s\b" % re.escape(f), decoder_text)
+    )
+    for f in unread:
+        print(
+            f"{DECODER.name}: never reads $_rpm.{f}, which {SAMPLE.name} "
+            f"carries. The field will be absent from every document and "
+            f"nothing will report it.",
+            file=sys.stderr,
+        )
+    if unread:
+        return 1
+
     total = sum(len(v) for v in seen.values())
     fields = ", ".join(f"{f} ({len(v)})" for f, v in sorted(seen.items()))
     print(f"every sampled value has a decoder branch: {total} across {fields}")
+    print(f"every sampled field is read by the decoder: {len(sample_fields)} fields")
     return 0
 
 

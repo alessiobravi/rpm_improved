@@ -7,6 +7,41 @@ while it is below 1.0: the interface may still change between minor
 versions, and anything that does will be said here plainly rather than
 left for you to find.
 
+## Unreleased
+
+### Which frontend saw the attack
+
+Several nginx nodes can report to one control plane, and the control
+plane is the only component that writes the event file — so a collector
+saw one agent and, with more than one frontend, sources it could not
+tell apart. The `host` field is the site that was attacked, not the
+proxy that saw it.
+
+The feed now carries the node, mapped by the decoder to:
+
+    observer.name           the node's name in RPM
+    observer.type           proxy
+    observer.serial_number  the node id
+
+`observer`, not `agent`: the agent is the transport and the frontend is
+the witness. `agent.name` stays the control-plane agent, because that is
+what shipped the event — and because `wazuh.agent.host.hostname` is how
+provenance is proved on the manager, which overloading `agent.name`
+would have made ambiguous as soon as a second frontend existed. All
+three paths were verified against a live 5.0 index mapping before the
+decoder was written; the index is `strict_allow_templates`, so an
+unlisted path is rejected rather than merely unmatched.
+
+The id travels with the name so that renaming a node in RPM does not
+break correlation with everything already indexed under the old one.
+
+`InsertWAFEvent` now returns the node it resolved, and the forwarder
+uses that rather than repeating the lookup: two lookups would be two
+answers the first time they disagreed, and nothing would have reported
+the disagreement.
+
+**Reload the decoder** to pick this up. No index change is needed.
+
 ## v0.9.0 — 20 December 2026
 
 Multiple tenants, with people in them, and a platform owner who decides

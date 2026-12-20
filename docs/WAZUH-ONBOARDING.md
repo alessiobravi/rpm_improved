@@ -219,3 +219,54 @@ rule id   = uuid5(NAMESPACE, "<legacy numeric id>")
 ```
 
 Given `110021`, anybody arrives at the same uuid, with no table to share.
+
+## Is a field allowed? Ask the index, do not guess
+
+Wazuh 5.0's event index is `strict_allow_templates`: a document carrying
+a path that is not allow-listed is **rejected**, not merely unmatched.
+The allow-list is around 2,315 dynamic templates, 51 of them under
+`observer.*`.
+
+This matters because the failure is silent from our side. A decoder that
+writes an unlisted path produces no document and no error anybody
+downstream of it will see, which is the same shape as a decoder that
+never ran.
+
+Any manager can answer "is this field allowed" in one query, so there is
+no need to load content and watch what happens:
+
+```sh
+cd /etc/wazuh-indexer/certs
+curl -sS -k --cert admin.pem --key admin-key.pem \
+  'https://127.0.0.1:9200/.ds-wazuh-events-v5-security-000001/_mapping' \
+| python3 -c 'import sys,json; m=json.load(sys.stdin); m=m[list(m)[0]]["mappings"];
+print(sorted(p for t in m["dynamic_templates"] for b in t.values()
+      if isinstance(p:=b.get("path_match",""),str) and p.startswith("observer")))'
+```
+
+Change the `startswith` prefix for other namespaces. Ask before writing a
+mapping, not after a week of empty queries: the fields this integration
+uses were confirmed this way, and the one defect that cost the most --
+a decoder whose parent resolved to nothing -- was exactly this class of
+mistake, made because a resource was assumed to exist.
+
+## Several frontends, one control plane
+
+Every nginx node ships what open-appsec saw to the control plane, and
+the control plane is the only component that writes the event file. So:
+
+- **One agent, on the control plane.** Nine frontends do not need nine
+  agents for RPM's events; the frontends write no event file.
+- **`agent.name` is the control plane**, and that is correct. It is what
+  shipped the event.
+- **`observer.name` is the frontend**, as RPM names it, with
+  `observer.type: proxy` and the node id in `observer.serial_number`.
+
+Split, filter and aggregate per frontend on `observer.name`. The shipped
+rules do not reference it and keep working unchanged; per-frontend
+alerting is a rule you add, not a change to ours.
+
+Whether the frontends should run agents *for their own sake* is a
+separate question with a different answer. They are hosts, and an agent
+watches hosts — file integrity, vulnerabilities, logins. That is worth
+having, and it has nothing to do with this feed.

@@ -51,7 +51,19 @@ func IsInternalURI(uri string) bool {
 // statement each. The rollup is written as events arrive so "attacks per day"
 // never has to scan the whole table, and so raw events can be pruned later
 // without losing the history that answers "did the change help?".
-func (s *Store) InsertWAFEvent(ctx context.Context, tenant int64, e WAFEventIn) error {
+// Observer names the frontend that saw the attack, as RPM knows it.
+//
+// The SIEM feed has to agree with this screen about which frontend saw
+// an event, so the name is taken from the same resolution that writes
+// the row rather than worked out a second time at the point of
+// forwarding. Two lookups would be two answers the first time anything
+// disagreed, and the disagreement would be invisible.
+type Observer struct {
+	ID   int64
+	Name string
+}
+
+func (s *Store) InsertWAFEvent(ctx context.Context, tenant int64, e WAFEventIn) (*Observer, error) {
 	// Our own loopback traffic, from the node's internal listener. Still
 	// recorded, because anything arriving there is worth seeing, but never
 	// counted as an attack on a site: it was not aimed at one.
@@ -76,6 +88,23 @@ func (s *Store) InsertWAFEvent(ctx context.Context, tenant int64, e WAFEventIn) 
 		nodeID = s.NodeForAgent(ctx, tenant, e.AgentID, hostID)
 	}
 
+	// Name it, so the forwarder can say WHICH frontend saw this.
+	//
+	// With one frontend the question never came up; with nine, an event
+	// attributed only to the control plane says nothing about where the
+	// traffic actually arrived. A failed lookup leaves the observer unset
+	// and the event still goes out -- an attack nobody can place is worth
+	// more than no attack at all.
+	var obs *Observer
+	if nodeID != nil {
+		var name string
+		if err := s.Pool.QueryRow(ctx,
+			`SELECT name FROM node WHERE id=$1 AND tenant_id=$2`,
+			*nodeID, tenant).Scan(&name); err == nil {
+			obs = &Observer{ID: *nodeID, Name: name}
+		}
+	}
+
 	if _, err := s.Pool.Exec(ctx, `
 		INSERT INTO waf_event (tenant_id, at, node_id, host, proxy_host_id, source_ip,
 		                       method, uri, action, severity, confidence, attack_type,
@@ -87,10 +116,10 @@ func (s *Store) InsertWAFEvent(ctx context.Context, tenant int64, e WAFEventIn) 
 		e.Action, e.Severity, e.Confidence, e.AttackType, e.Matched, e.EventID,
 		e.Raw, internal, e.Sample, e.Location, e.Rule, e.Practice, e.Threat,
 		agentOrNil(e.AgentID)); err != nil {
-		return err
+		return nil, err
 	}
 	if internal {
-		return nil
+		return obs, nil
 	}
 	// Only what the engine was confident about.
 	//
@@ -107,7 +136,7 @@ func (s *Store) InsertWAFEvent(ctx context.Context, tenant int64, e WAFEventIn) 
 	switch strings.ToLower(e.Severity) {
 	case "high", "critical":
 	default:
-		return nil
+		return obs, nil
 	}
 	blocked, detected := 0, 1
 	if e.Action == "Prevent" {
@@ -125,9 +154,9 @@ func (s *Store) InsertWAFEvent(ctx context.Context, tenant int64, e WAFEventIn) 
 		// event failed" and read as though the attack had been lost. It
 		// had not: the event is written above and shows on the Attacks
 		// screen. What failed is the tally behind the dashboard's chart.
-		return fmt.Errorf("the attack was recorded but the daily tally was not: %w", err)
+		return nil, fmt.Errorf("the attack was recorded but the daily tally was not: %w", err)
 	}
-	return nil
+	return obs, nil
 }
 
 type WAFEvent struct {
