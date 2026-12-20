@@ -312,7 +312,7 @@ connected to. Verification is one element and one file.
 ```xml
 <agent>
   <manager>
-    <endpoint>185.163.48.186</endpoint>
+    <endpoint><manager-address></endpoint>
   </manager>
   <ssl>
     <certificate_authorities>/var/ossec/etc/certs/root-ca.pem</certificate_authorities>

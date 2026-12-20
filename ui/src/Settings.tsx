@@ -287,7 +287,7 @@ export function SettingsScreen({ onChanged }: { onChanged: () => void }) {
 
     <Section t="SIEM and XDR forwarding" n="a copy of every attack, and every change, to your collector">
       <Toggle label="Forward events to a collector"
-        hint="To a file an agent reads, to a syslog listener, or both. A copy — the record stays here either way."
+        hint="To a file an agent reads. A copy — the record stays here either way."
         on={siemOn} set={setSiemOn} />
       {siemOn && (<>
         {/* The file comes FIRST because it is the transport that works.
@@ -347,11 +347,6 @@ export function SettingsScreen({ onChanged }: { onChanged: () => void }) {
             <a href="https://github.com/alessiobravi/rpm_improved/blob/main/docs/WAZUH-ONBOARDING.md"
                target="_blank" rel="noreferrer">The runbook</a> has the rest.
           </p>
-        <p className="hint">
-          Port 514 is the syslog default. A Wazuh manager&rsquo;s 1514 is for its own
-          agents and will not take this. UDP loses events silently under load and cannot
-          tell you the port is closed; TCP tells you.
-        </p>
         {/* Named for what it costs to switch off, not for what it is.
             The detection operators are told to care about most -- an
             administrator weakening protection, which is the first thing

@@ -61,9 +61,9 @@ func (s *Store) TenantByDomain(ctx context.Context, domain string) (int64, error
 // string this code matched.
 //
 // It is what attributes a scan of the installation's bare IP. Nobody
-// registers 185.163.48.188 as a site, so the domain lookup finds
-// nothing, and those events -- real ones, from the internet -- were
-// being refused and dropped.
+// registers an installation's bare address as a site, so the domain
+// lookup finds nothing, and those events -- real ones, from the
+// internet -- were being refused and dropped.
 func (s *Store) TenantByAgent(ctx context.Context, agentID string) (int64, error) {
 	if agentID == "" {
 		return 0, ErrNoOwner

@@ -23,38 +23,59 @@ how many lines, how many dropped.
 
 ## What it sends
 
-One line per event. An RFC3164 header, the program tag `rpm-improved`,
-then the event as JSON:
+One JSON object per line, no framing. The syslog header this file used
+to describe went when the syslog transport did.
 
+```json
+{"event":"attack","action":"Prevent","host":"example.net",
+ "source_ip":"203.0.113.9","attack_type":"SQL Injection",
+ "severity":"Critical","uri":"/search?q=...","event_id":"...",
+ "node":"edge-1","node_id":3,"product":"rpm-improved"}
 ```
-<134>2026-12-15T10:28:58Z rpm-improved: {"event":"attack","action":"Prevent",
- "host":"example.net","source_ip":"203.0.113.9","attack_type":"SQL Injection",
- "severity":"Critical","uri":"/search?q=...","event_id":"...","product":"rpm-improved"}
-```
 
-Two feeds, switched separately:
+`event` says which kind it is. A collector that selects on it can give
+each kind its own rules and its own thresholds, which matters more than
+it sounds: three of these would raise false alarms on the others' rules.
 
-| Feed | What it answers |
-|---|---|
-| **Attacks** | what the internet tried, and whether it was refused |
-| **Configuration changes** | who changed what, and when |
+| `event` | What it is | Why it is separate |
+|---|---|---|
+| `attack` | what the internet tried, and whether it was refused | — |
+| `audit` | who changed what, and when | the reason to send this anywhere at all |
+| `panel` | an administrator using this product's own API | 85% of a measured feed, and it is **not** all low severity |
+| `probe` | a node answering that it is alive | matched "attack NOT blocked" at high severity, on every one |
+| `test` | the button on the Settings screen | so a pipeline can be proven end to end |
 
-The second is the one that answers *"who opened that port on Tuesday"*,
-and it is the reason to send this anywhere at all rather than reading
-the Attacks screen.
+**`panel` is the one to read about before writing a rule.** The control
+plane is published through this proxy like any other site, so the engine
+inspects an administrator's own session. Ordinary administration reaches
+High severity — saving an exception whose comment contains an apostrophe
+is rated Remote Code Execution and SQL Injection against the person who
+typed it. There is no way to stop that at the source: an open-appsec
+exception takes `accept` or `drop`, and `accept` stops the blocking, not
+the inspection or the logging. Thresholding that dataset on severity
+produces false alarms; see
+[`integrations/wazuh/README.md`](../integrations/wazuh/README.md).
+
+### Frontend attribution
+
+`node` and `node_id` say **which frontend saw the event**. One control
+plane can serve several nginx nodes, and the control plane is the only
+thing that writes this file — so without them a collector sees one agent
+and a row of indistinguishable sources. `host` is the site that was
+attacked, not the proxy that saw it.
+
+On an `audit` event they name the frontend the administrator's session
+came **through**, which is a different question and the one worth
+answering once a fleet has several.
 
 ## Transport
 
-`514/udp` by default, because that is what a syslog receiver listens on.
+A file, and nothing else. RPM appends to it; an agent reads it.
 
-**UDP loses events silently.** It cannot tell you the port is closed,
-the collector is down, or the packet was dropped under load — the test
-button says as much when you use it. TCP reports a refused connection
-and is the better choice unless something in between forbids it.
-
-A Wazuh manager's **1514** is for its own agents, which speak an
-authenticated protocol. Pointing this at 1514 will not work; use the
-manager's syslog input.
+There is no network listener, no port to choose and no packet to lose,
+which removes the failure this section used to spend most of its length
+warning about. It also removes the question of what to point at a Wazuh
+manager: nothing here speaks to one.
 
 ## Wazuh
 
