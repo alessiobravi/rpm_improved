@@ -110,7 +110,21 @@ jobs:
             ghcr.io/${{ steps.v.outputs.owner }}/${{ matrix.image }}:${{ steps.v.outputs.version }}
             ghcr.io/${{ steps.v.outputs.owner }}/${{ matrix.image }}:latest
           cache-from: type=gha,scope=${{ matrix.image }}
-          cache-to: type=gha,scope=${{ matrix.image }},mode=max
+          # mode=min, as on ci.yml.
+          #
+          # max caches every layer of every build stage. Across five
+          # images that is most of a 2 GB storage allowance in ONE run:
+          # the v0.9.0 release alone wrote 1.86 GB of buildkit blobs,
+          # which is the whole quota, because Packages, artifacts and
+          # caches share it. The 10 GB figure is a per-repository
+          # eviction cap, not the billing limit -- reading one for the
+          # other is how this went unnoticed.
+          #
+          # min caches the final stage only. A release that changes an
+          # early stage rebuilds more, which costs minutes; releases are
+          # rare and minutes on a public repository are free, while the
+          # storage is neither.
+          cache-to: type=gha,scope=${{ matrix.image }},mode=min
           provenance: true
           sbom: true
 
