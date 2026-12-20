@@ -5,9 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"strconv"
 	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/alessiobravi/rpm_improved/core/internal/auth"
 	"github.com/alessiobravi/rpm_improved/core/internal/geoip"
@@ -565,11 +568,44 @@ func (a *API) audit(r *http.Request, tenant int64, action, objType string, id in
 	// A SIEM wants this feed more than it wants the attacks: attacks say
 	// what the internet tried, this says what somebody here changed.
 	if a.SIEM != nil {
-		a.SIEM.Audit(map[string]any{
+		ev := map[string]any{
 			"at": time.Now().UTC().Format(time.RFC3339), "actor": actor,
 			"actor_kind": kind, "action": action, "object_type": objType,
 			"object_id": id, "detail": detail,
-		})
+			// An id of its own, so a configuration change can be cited
+			// the way an attack can.
+			//
+			// The attack path carries the engine's event id and the
+			// audit path carried nothing, so the only handle on a
+			// change was the collector's own document id -- which is
+			// the collector's, not ours, and says nothing if the same
+			// event has to be found in two places. Generated here
+			// rather than taken from the audit_log row, because that
+			// is a per-installation sequence and would collide across
+			// a fleet reporting to one collector.
+			"event_id": uuid.NewString(),
+		}
+		// WHICH frontend the administrator was working through.
+		//
+		// The panel is reached through a proxy node like any other
+		// site, so the request arriving here came from one of them and
+		// names it. An attack says which frontend saw it; without this
+		// a configuration change says only that somebody changed
+		// something somewhere.
+		//
+		// There is one control plane, so this is not the control plane
+		// identifying itself -- it is the edge the administrator's own
+		// session passed through, which is the question actually worth
+		// answering when a fleet has several.
+		if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
+			if nid := a.Svc.Store.NodeByAddress(r.Context(), tenant, host); nid != nil {
+				if obs := a.Svc.Store.Observer(r.Context(), tenant, *nid); obs != nil {
+					ev["node"] = obs.Name
+					ev["node_id"] = obs.ID
+				}
+			}
+		}
+		a.SIEM.Audit(ev)
 	}
 }
 

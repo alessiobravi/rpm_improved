@@ -190,7 +190,27 @@ normalize:
       - event.action: $_rpm.action
       - event.outcome: success
       - event.severity: 3
+      # Severity 3 was the one level in the feed with nothing mapped,
+      # and the audit branch is the only thing that uses it, so the
+      # field was simply absent on every configuration change.
+      #
+      # Deliberately not the engine's vocabulary. Info/Medium/High/
+      # Critical are open-appsec's rating of a request as a threat; a
+      # configuration change has not been rated by anything and calling
+      # it "Low" would invent a judgement nothing made. A change to
+      # protection is worth noticing and is not an attack.
+      - log.level: notice
       - user.name: $_rpm.actor
+      # An id of the change's own, so it can be cited the way an attack
+      # can. Until this the only handle was the collector's document id.
+      - event.id: $_rpm.event_id
+      # Which frontend the administrator's session came through. There
+      # is one control plane, so this is not it naming itself: it is
+      # the edge that carried the request, which is the question worth
+      # answering once a fleet has several.
+      - observer.name: $_rpm.node
+      - observer.type: proxy
+      - observer.serial_number: to_string($_rpm.node_id)
       # Which host or profile was changed, and any free text with it.
       # event.reason is keyword and takes all three, so no template
       # extension is needed.

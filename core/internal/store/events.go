@@ -97,12 +97,7 @@ func (s *Store) InsertWAFEvent(ctx context.Context, tenant int64, e WAFEventIn) 
 	// more than no attack at all.
 	var obs *Observer
 	if nodeID != nil {
-		var name string
-		if err := s.Pool.QueryRow(ctx,
-			`SELECT name FROM node WHERE id=$1 AND tenant_id=$2`,
-			*nodeID, tenant).Scan(&name); err == nil {
-			obs = &Observer{ID: *nodeID, Name: name}
-		}
+		obs = s.Observer(ctx, tenant, *nodeID)
 	}
 
 	if _, err := s.Pool.Exec(ctx, `
@@ -476,4 +471,20 @@ func (s *Store) PanelHosts(ctx context.Context, tenant int64) (map[string]bool, 
 		}
 	}
 	return out, rows.Err()
+}
+
+// Observer names a node, for the frontend-attribution fields.
+//
+// Shared by the attack path and the audit path so the two cannot
+// disagree about what a node is called: an attack attributed to
+// "edge-fra-1" and a configuration change attributed to node 3 would
+// need a human to connect them.
+func (s *Store) Observer(ctx context.Context, tenant, nodeID int64) *Observer {
+	var name string
+	if err := s.Pool.QueryRow(ctx,
+		`SELECT name FROM node WHERE id=$1 AND tenant_id=$2`,
+		nodeID, tenant).Scan(&name); err != nil {
+		return nil
+	}
+	return &Observer{ID: nodeID, Name: name}
 }
