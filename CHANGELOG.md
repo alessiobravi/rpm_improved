@@ -56,6 +56,12 @@ times for the same reason.
 
 **Reload the decoder** to pick this up. No index change is needed.
 
+A decoder that fails to parse costs the **feed**, not merely the change:
+the engine keeps the previous version and ingestion stops entirely. Ours
+cost 36 minutes of events on 20 December, against a longest natural gap
+of three minutes, and they are not recoverable — the indexed timestamp
+tracks the event's own, so nothing arrived late.
+
 Updating decoder content is **two writes**: the document in the indexer
 does not re-materialise it for the engine, which keeps running the
 previous version until the materialised file is written and the manager

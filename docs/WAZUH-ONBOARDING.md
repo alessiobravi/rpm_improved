@@ -270,3 +270,35 @@ Whether the frontends should run agents *for their own sake* is a
 separate question with a different answer. They are hosts, and an agent
 watches hosts — file integrity, vulnerabilities, logins. That is worth
 having, and it has nothing to do with this feed.
+
+## A rejected decoder stops the feed
+
+Not just the change. The feed.
+
+On 20 December a decoder of ours failed to parse, because a cast was
+nested inside `concat()`. The engine refused the new version and kept
+the previous one, which sounds like a safe fallback and is not:
+
+```
+18:16:10Z   last event ingested
+            ... 36 minutes, nothing ...
+18:52:11Z   first event after the fix was deployed
+```
+
+The longest natural gap in the preceding 24 hours was three minutes.
+Events written during that window were not queued and did not arrive
+late: the indexed timestamp tracks the event's own `at` field, so a
+replayed event would have appeared in the gap. Nothing did. They are
+gone.
+
+So the cost of a malformed decoder is not a missing field and not a
+deploy that does nothing. It is **every event, for as long as it is
+deployed**, with the manager reporting the previous version as live.
+
+Two things follow:
+
+1. **Never deploy decoder content without checking it parsed.** The
+   manager's own log says so; nothing downstream does.
+2. **Watch for feed silence, not for a heartbeat.** A dead-man switch on
+   the events themselves catches this. One on a heartbeat does not,
+   because the heartbeat is an event too and dies with the rest.
