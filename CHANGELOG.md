@@ -56,6 +56,21 @@ times for the same reason.
 
 **Reload the decoder** to pick this up. No index change is needed.
 
+The Exceptions screen said an accepted request went through
+**unexamined**. It does not. An open-appsec exception takes `accept` or
+`drop` only: `accept` stops the blocking, not the inspection or the
+logging, and the engine offers no way to silence a finding. The screen
+now says so, because an operator who adds an exception to stop the noise
+and watches the noise continue has been told the wrong thing by us.
+
+This matters more than it reads. Saving an exception whose comment
+contains an apostrophe is rated **High, Remote Code Execution and SQL
+Injection**, against the administrator who typed it -- the same shape as
+the browser-header finding, one layer in: a legitimate field whose
+ordinary contents read as an attack. Any severity can reach the panel
+dataset from ordinary administration, so the integration's guidance to
+threshold it at Medium was wrong and now reads Critical.
+
 The control plane's own API now forwards under its own kind, on
 `rpm-improved.panel`. An administrator using the panel generates engine
 events, and on the lab those were **85% of the entire feed** — 25,493 of

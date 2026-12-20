@@ -415,12 +415,42 @@ have looked reasonable and thrown away the management plane's entire
 middle band. So the events arrive whole, labelled as what they are, and
 the floor is yours to set.
 
-**Write a rule on this dataset.** An attack on the control plane is the
+### Do not threshold this dataset on severity
+
+An earlier version of this file suggested `Medium` and above. That was
+measured from a window of ordinary browsing and it is wrong.
+
+Saving a WAF exception whose comment contains an apostrophe is rated
+**High, Remote Code Execution and SQL Injection**, against the
+administrator who typed it. Verified:
+
+```
+severity High (7)   action Detect   matched "comment"
+PUT /api/v1/exceptions/2   attack_type: Remote Code Execution, SQL Injection
+```
+
+That is the same finding as the Chrome `priority` header one layer in: a
+legitimate field whose ordinary contents read as an attack. There it was
+a browser header rated Info; here it is free text in an administrative
+form rated High. Any severity can appear on this dataset from ordinary
+administration, so a severity floor alone will produce false alerts.
+
+**Critical, threshold 1, is the shape that works.** Administration has
+never produced a Critical event; the attack dataset produces thousands.
+
+There is no fix available at the source. An open-appsec exception takes
+`accept` or `drop` only -- `accept` stops the blocking, not the
+inspection or the logging, and the engine offers no way to silence a
+finding. We ship an exception for `/api/v1/` and these events are
+generated regardless. Routing them to this dataset is the whole of what
+can be done about it.
+
+### Why the dataset is still worth a rule
+
+**An attack on the control plane is the
 highest-value event this product can report — it is the host that holds
-every certificate and every tenant's configuration. A sensible shape is
-severity `Medium` and above on `event.dataset: rpm-improved.panel`,
-which on the measurements above is roughly 5,000 events a week of
-ordinary administration, so threshold it rather than alerting on each.
+every certificate and every tenant's configuration. Use `Critical` on
+`event.dataset: rpm-improved.panel`, for the reason above.
 
 ### What is NOT routed here
 

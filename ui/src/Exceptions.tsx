@@ -37,7 +37,7 @@ export function Exceptions({ hosts, onChanged }: { hosts: Host[] | null; onChang
           {x.protection && <Pill k="mute" nb>{x.protection}</Pill>}
         </div>) },
     { label: "Then", width: "84px",
-      help: "What happens to a request that matches. Accept lets it through unexamined; drop refuses it outright.",
+      help: "What happens to a request that matches. Accept stops it being blocked, but it is still inspected and still reported; drop refuses it outright.",
       cell: (x) => x.action === "accept"
         ? <StatusIcon sign="warn" tone="warn"
             title="Accepted without inspection — this is the hole." />
@@ -199,7 +199,7 @@ export function ExceptionEditor({ x, hosts, prefill, onClose, onSaved }: {
         <legend>Then</legend>
         <Field label="Action"
           hint={action === "accept"
-            ? "Let the request through this check. The other checks still apply."
+            ? "Stop this check blocking the request. It is still inspected and still reported \u2014 the engine offers no way to silence a finding, only to stop it acting \u2014 so expect the event to keep appearing. The other checks still apply."
             : "Block it outright, even if no protection would have."}>
           <select className="inp" value={action} onChange={(e) => setAction(e.target.value)}>
             <option value="accept">accept — allow it through</option>

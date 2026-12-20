@@ -302,3 +302,67 @@ Two things follow:
 2. **Watch for feed silence, not for a heartbeat.** A dead-man switch on
    the events themselves catches this. One on a heartbeat does not,
    because the heartbeat is an event too and dies with the rest.
+
+## Turning on certificate verification
+
+The agent ships with no `<ssl>` block and the compiled default is **no
+verification**, so an agent that connects proves nothing about who it
+connected to. Verification is one element and one file.
+
+```xml
+<agent>
+  <manager>
+    <endpoint>185.163.48.186</endpoint>
+  </manager>
+  <ssl>
+    <certificate_authorities>/var/ossec/etc/certs/root-ca.pem</certificate_authorities>
+    <verification_mode>full</verification_mode>
+  </ssl>
+</agent>
+```
+
+**`<certificate_authorities>` takes the path directly.** A `<ca>` child
+inside it parses without complaint and yields an empty path, and the
+agent then refuses to start with `(4118) <verification_mode> is not
+'none' but <certificate_authorities> is missing or unreadable: ''` --
+naming the element it did read and not the child it ignored.
+
+`full` works where the manager's certificate carries the address you
+connect to in its SAN. Check before trusting it:
+
+```
+openssl s_client -connect <manager>:1517 -showcerts </dev/null 2>/dev/null \
+  | openssl x509 -noout -ext subjectAltName
+```
+
+If you connect by IP and only `DNS:` entries are listed, `full` will
+lock the agent out; use `certificate` instead, or connect by name.
+
+### Verify the anchor, then verify the verification
+
+Take the root from the chain the manager serves and check its
+fingerprint against one the manager's operators published **by some
+other route**:
+
+```
+openssl x509 -in root-ca.pem -noout -fingerprint -sha256
+```
+
+An anchor received over a channel you have not yet authenticated is
+worth exactly what that channel is worth.
+
+Then prove the check actually runs, because a connected agent looks
+identical whether verification is on or off:
+
+```
+# point it at a self-signed certificate that is NOT the manager's
+openssl req -x509 -newkey rsa:2048 -keyout /tmp/b.key -out /tmp/b.pem \
+  -days 1 -nodes -subj "/CN=not-the-manager"
+```
+
+With a wrong anchor the agent must sit at `status='pending'` and log
+`Could not verify the manager's certificate`. If it reaches
+`'connected'`, verification is not on, whatever the configuration says.
+Put the real anchor back afterwards.
+
+File at `/var/ossec/etc/certs/root-ca.pem`, `root:wazuh`, `0640`.
