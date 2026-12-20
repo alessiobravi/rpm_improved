@@ -32,6 +32,37 @@ export function hostPathFor(feed: string): { path: string; derived: boolean } {
   return { path: f || CONTAINER_PREFIX + "events.json", derived: false };
 }
 
+// Defined at module scope on purpose. Inside the component these would
+// be a new function identity on every render, so React would unmount and
+// remount the whole subtree -- and the textareas would lose focus and
+// selection every time the feed path above was edited with the block
+// open.
+function Step({ n, title, children }:
+  { n: number; title: string; children: React.ReactNode }) {
+  return (
+    <div style={{ marginTop: 14 }}>
+      <div style={{ fontWeight: 600, marginBottom: 4 }}>{n}. {title}</div>
+      {children}
+    </div>
+  );
+}
+
+function Snippet({ id, text, rows, copied, onCopy }:
+  { id: string; text: string; rows: number; copied: string;
+    onCopy: (id: string, text: string) => void }) {
+  return (
+    <div style={{ marginTop: 6 }}>
+      <textarea className="cmdbox" readOnly spellCheck={false} rows={rows}
+        aria-label={id} value={text}
+        onFocus={(e) => e.currentTarget.select()} />
+      <button type="button" className="btn" style={{ marginTop: 6 }}
+        onClick={() => onCopy(id, text)}>
+        {copied === id ? "Copied" : "Copy"}
+      </button>
+    </div>
+  );
+}
+
 export function SiemSetup({ feed }: { feed: string }) {
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState("");
@@ -57,27 +88,6 @@ export function SiemSetup({ feed }: { feed: string }) {
     `      - /var/ossec/var/run:/host/wazuh:ro\n` +
     `    group_add:\n` +
     `      - "988"`;
-
-  const Step = ({ n, title, children }:
-    { n: number; title: string; children: React.ReactNode }) => (
-    <div style={{ marginTop: 14 }}>
-      <div style={{ fontWeight: 600, marginBottom: 4 }}>{n}. {title}</div>
-      {children}
-    </div>
-  );
-
-  const Snippet = ({ id, text, rows }:
-    { id: string; text: string; rows: number }) => (
-    <div style={{ marginTop: 6 }}>
-      <textarea className="cmdbox" readOnly spellCheck={false} rows={rows}
-        aria-label={id} value={text}
-        onFocus={(e) => e.currentTarget.select()} />
-      <button type="button" className="btn" style={{ marginTop: 6 }}
-        onClick={() => copy(id, text)}>
-        {copied === id ? "Copied" : "Copy"}
-      </button>
-    </div>
-  );
 
   return (
     <div style={{ marginTop: 12 }}>
@@ -118,7 +128,8 @@ export function SiemSetup({ feed }: { feed: string }) {
               of that mount, not the container side.
             </>)}
           </p>
-          <Snippet id="localfile" text={localfile} rows={4} />
+          <Snippet id="localfile" text={localfile} rows={4}
+            copied={copied} onCopy={copy} />
         </Step>
 
         <Step n={3} title="Let this panel read the agent's state">
@@ -132,7 +143,8 @@ export function SiemSetup({ feed }: { feed: string }) {
             <span className="mono">getent group wazuh</span> — 988 is common and not
             universal, and a wrong one costs nothing but the panel staying blank.
           </p>
-          <Snippet id="compose" text={composeFragment} rows={6} />
+          <Snippet id="compose" text={composeFragment} rows={6}
+            copied={copied} onCopy={copy} />
         </Step>
 
         <Step n={4} title="Enrol, then start it">
@@ -141,7 +153,7 @@ export function SiemSetup({ feed }: { feed: string }) {
             trust anchor, which is why neither appears on this screen.{" "}
             <span className="mono">WAZUH_MANAGER</span> does nothing on 5.0.
           </p>
-          <Snippet id="enrol" rows={2}
+          <Snippet id="enrol" rows={2} copied={copied} onCopy={copy}
             text={"wazuh-agent-auth --token-file /root/token\nsystemctl enable --now wazuh-agent"} />
           <p className="hint">
             <b>Both lines.</b> Enrolling does not start the agent, and starting it
