@@ -17,6 +17,7 @@ import (
 
 	"github.com/alessiobravi/rpm_improved/core/internal/model"
 	"github.com/alessiobravi/rpm_improved/core/internal/nodeclient"
+	"github.com/alessiobravi/rpm_improved/core/internal/notify"
 	"github.com/alessiobravi/rpm_improved/core/internal/render"
 	"github.com/alessiobravi/rpm_improved/core/internal/store"
 )
@@ -29,6 +30,13 @@ type Service struct {
 	// all, rather than emitted pointing at an upstream that does not exist.
 	ACMEUpstream string
 	Resolver     string
+	// EnvRelay is the installation's mail relay, from the environment.
+	//
+	// An organisation that has configured its own relay uses that one.
+	// This is the fallback, which is what a single-organisation
+	// installation has always relied on: RPM_SMTP_HOST and friends, set
+	// once, with no row in the database at all.
+	EnvRelay notify.SMTP
 	// SyslogAddress is rendered into the WAF policy so events reach us.
 	SyslogAddress string
 	CrowdSec      model.CrowdSecConfig

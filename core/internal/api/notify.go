@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"github.com/alessiobravi/rpm_improved/core/internal/auth"
 	"net/http"
 	"strings"
 	"time"
@@ -36,6 +37,9 @@ func (a *API) listTargets(w http.ResponseWriter, r *http.Request) {
 func (a *API) createTarget(w http.ResponseWriter, r *http.Request) { a.saveTarget(w, r, 0) }
 
 func (a *API) updateTarget(w http.ResponseWriter, r *http.Request) {
+	if !a.requirePerm(w, r, auth.PermSettingsWrite) {
+		return
+	}
 	id, err := pathID(r)
 	if err != nil {
 		fail(w, http.StatusBadRequest, err)
@@ -45,6 +49,9 @@ func (a *API) updateTarget(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) saveTarget(w http.ResponseWriter, r *http.Request, id int64) {
+	if !a.requirePerm(w, r, auth.PermSettingsWrite) {
+		return
+	}
 	tid, _ := a.tenant(r)
 	var in store.TargetIn
 	if err := decode(r, &in); err != nil {
@@ -61,6 +68,9 @@ func (a *API) saveTarget(w http.ResponseWriter, r *http.Request, id int64) {
 }
 
 func (a *API) deleteTarget(w http.ResponseWriter, r *http.Request) {
+	if !a.requirePerm(w, r, auth.PermSettingsWrite) {
+		return
+	}
 	id, err := pathID(r)
 	if err != nil {
 		fail(w, http.StatusBadRequest, err)
@@ -79,6 +89,9 @@ func (a *API) deleteTarget(w http.ResponseWriter, r *http.Request) {
 // is to use it: a target that has never delivered anything looks identical
 // to one that is broken.
 func (a *API) testTarget(w http.ResponseWriter, r *http.Request) {
+	if !a.requirePerm(w, r, auth.PermSettingsWrite) {
+		return
+	}
 	id, err := pathID(r)
 	if err != nil {
 		fail(w, http.StatusBadRequest, err)
@@ -96,7 +109,10 @@ func (a *API) testTarget(w http.ResponseWriter, r *http.Request) {
 		Detail: "If you are reading this, alerts from this panel will reach you.",
 		At:     time.Now().UTC().Format(time.RFC3339),
 	}
-	sendErr := notify.Send(r.Context(), *t, e)
+	// This organisation's relay, so a test exercises what an alert will
+	// actually use rather than whatever was configured last.
+	relay, _ := a.Svc.RelayFor(r.Context(), tid)
+	sendErr := notify.Send(r.Context(), relay, *t, e)
 	_ = a.Svc.Store.RecordNotifyResult(r.Context(), t.ID, sendErr)
 	if sendErr != nil {
 		fail(w, http.StatusBadGateway, sendErr)
@@ -119,6 +135,9 @@ func (a *API) smtpGet(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) smtpSave(w http.ResponseWriter, r *http.Request) {
+	if !a.requirePerm(w, r, auth.PermSettingsWrite) {
+		return
+	}
 	tid, err := a.tenant(r)
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err)
@@ -138,11 +157,8 @@ func (a *API) smtpSave(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, serr)
 		return
 	}
-	// The relay is read at send time, so this takes effect at once.
-	if rerr := a.Svc.LoadRelay(r.Context()); rerr != nil {
-		fail(w, http.StatusInternalServerError, rerr)
-		return
-	}
+	// Nothing to preload: the relay is read from this organisation's row
+	// at send time, so a saved change takes effect on the next alert.
 	a.audit(r, tid, "smtp.save", "settings", 0, in.Host)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
@@ -152,6 +168,9 @@ func (a *API) smtpSave(w http.ResponseWriter, r *http.Request) {
 // A relay that is wrong fails at the first real alert, which is the
 // worst moment to find out, so this proves it now.
 func (a *API) smtpTest(w http.ResponseWriter, r *http.Request) {
+	if !a.requirePerm(w, r, auth.PermSettingsWrite) {
+		return
+	}
 	tid, _ := a.tenant(r)
 	var in struct {
 		To string `json:"to"`
@@ -164,8 +183,9 @@ func (a *API) smtpTest(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, errors.New("give an address to send the test to"))
 		return
 	}
-	if err := a.Svc.LoadRelay(r.Context()); err != nil {
-		fail(w, http.StatusInternalServerError, err)
+	relay, rerr := a.Svc.RelayFor(r.Context(), tid)
+	if rerr != nil {
+		fail(w, http.StatusInternalServerError, rerr)
 		return
 	}
 	ev := notify.Event{
@@ -175,7 +195,7 @@ func (a *API) smtpTest(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
-	if err := notify.Send(ctx, notify.Target{Kind: "email", Target: in.To}, ev); err != nil {
+	if err := notify.Send(ctx, relay, notify.Target{Kind: "email", Target: in.To}, ev); err != nil {
 		fail(w, http.StatusBadGateway, err)
 		return
 	}

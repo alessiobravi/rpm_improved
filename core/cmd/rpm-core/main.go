@@ -25,7 +25,6 @@ import (
 	"github.com/alessiobravi/rpm_improved/core/internal/crowdsec"
 	"github.com/alessiobravi/rpm_improved/core/internal/events"
 	"github.com/alessiobravi/rpm_improved/core/internal/nodeclient"
-	"github.com/alessiobravi/rpm_improved/core/internal/notify"
 	"github.com/alessiobravi/rpm_improved/core/internal/secrets"
 	"github.com/alessiobravi/rpm_improved/core/internal/service"
 	"github.com/alessiobravi/rpm_improved/core/internal/siem"
@@ -422,13 +421,56 @@ func cmdServe() error {
 	if cfg.EventsTarget != "" {
 		go func() {
 			sink := func(ctx context.Context, remote net.Addr, e *events.Event) {
-				tid, err := svc.TenantID(ctx)
+				// WHOSE event is this? The site it hit says so.
+				//
+				// This asked the service for "the" tenant, which is the
+				// one organisation named in configuration. With a second
+				// organisation every one of its attacks was filed under
+				// the first: on the wrong dashboard, counted towards the
+				// wrong rate alerts, forwarded to the wrong collector.
+				// Both screens looked plausible, which is why it would
+				// not have been found by looking at them.
+				host, _, _ := net.SplitHostPort(remote.String())
+				// Decided before attribution, not after it fails.
+				//
+				// This sat under "if err != nil", which worked only while
+				// nothing could attribute these. Giving the agent binding a
+				// say answered them -- correctly, the agent IS bound to a
+				// tenant -- and the control plane's own health checks began
+				// landing in that tenant's attack feed, three rows in five.
+				// A guard that holds only because the lookup above it fails
+				// is not a guard; it is a side effect.
+				if isOwnAddress(e.Host) {
+					log.Debug("an event about this installation's own address was not stored",
+						"site", e.Host, "reported_by", host)
+					return
+				}
+				tid, err := s.TenantByDomain(ctx, e.Host)
 				if err != nil {
+					// A request to an address rather than a name, or to a
+					// site removed since -- a scan of the installation's own
+					// public IP arrives exactly this way, and no tenant will
+					// ever have it as a domain.
+					//
+					// The agent that shipped it was bound to a node and a
+					// tenant when it enrolled, which is a row somebody wrote
+					// rather than a string matched against an address.
+					tid, err = s.TenantByAgent(ctx, e.AgentID)
+				}
+				if err != nil {
+					// Last resort, for an agent that never bound.
+					tid, err = s.TenantByNodeAddress(ctx, host)
+				}
+				if err != nil {
+					// Never dropped in silence: an attack nobody can
+					// attribute is exactly the one worth hearing about.
+					log.Error("an attack event belongs to no known organisation and was not stored",
+						"site", e.Host, "reported_by", host, "source", e.SourceIP, "err", err)
 					return
 				}
 				var nodeID *int64
-				if h, _, err := net.SplitHostPort(remote.String()); err == nil {
-					nodeID = s.NodeByAddress(ctx, tid, h)
+				if host != "" {
+					nodeID = s.NodeByAddress(ctx, tid, host)
 				}
 				if err := s.InsertWAFEvent(ctx, tid, store.WAFEventIn{
 					At: e.At, NodeID: nodeID, AgentID: e.AgentID, Host: e.Host, SourceIP: e.SourceIP,
@@ -566,8 +608,10 @@ func cmdServe() error {
 		}
 	}()
 
-	// One relay per installation, set once.
-	notify.Relay = cfg.SMTP
+	// The installation's relay, used by an organisation that has not
+	// configured one of its own. It was a package variable; with an
+	// organisation per customer the relay has to be chosen per alert.
+	svc.EnvRelay = cfg.SMTP
 	if cfg.SMTP.Configured() {
 		log.Info("mail relay ready", "host", cfg.SMTP.Host, "from", cfg.SMTP.From,
 			"tls", map[bool]string{true: "implicit"}[cfg.SMTP.Implicit]+
@@ -727,4 +771,21 @@ func cmdServe() error {
 	}
 	log.Info("rpm-core listening", "addr", cfg.Listen)
 	return srv.ListenAndServe()
+}
+
+// isOwnAddress reports whether an event is about the control plane
+// itself rather than a site it proxies.
+//
+// The agent inspects traffic to rpm-core's own API port and reports it
+// with a host of "127.0.0.1:8081", which belongs to no organisation and
+// never will. Matched on the address being a bare loopback or private
+// host:port rather than on a configured value, so it keeps working when
+// the port is changed.
+func isOwnAddress(h string) bool {
+	host, port, err := net.SplitHostPort(h)
+	if err != nil || port == "" {
+		return false
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && (ip.IsLoopback() || ip.IsUnspecified())
 }

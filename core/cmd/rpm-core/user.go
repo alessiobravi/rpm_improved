@@ -55,7 +55,13 @@ func userCmd(ctx context.Context, s *store.Store, args []string) error {
 		if err != nil {
 			return fmt.Errorf("no tenant exists yet: %w", err)
 		}
-		u, err := s.CreateUser(ctx, tenant, name, email, pw, []string{"admin"})
+		// owner, because this command is how an installation gets its first
+		// account and how access is recovered when the panel cannot be
+		// reached. It said "admin", which was a real role until the set was
+		// reduced to three -- and then it was a role that granted nothing,
+		// so every account made here could sign in and do absolutely
+		// nothing, with no error anywhere to say why.
+		u, err := s.CreateUser(ctx, tenant, name, email, pw, []string{"owner"})
 		if err != nil {
 			return err
 		}

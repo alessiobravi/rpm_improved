@@ -28,6 +28,10 @@ it, and told us.
 
 ## Transport: an agent on the control-plane host
 
+> Installing and enrolling that agent, as a runbook:
+> **[docs/WAZUH-ONBOARDING.md](../../docs/WAZUH-ONBOARDING.md)**.
+
+
 RPM writes events to a file; a Wazuh agent on the same host reads it
 and ships them over mutual TLS. This is the only path a 5.0 manager
 accepts, and it is better than the syslog design it replaces: nothing
@@ -83,7 +87,10 @@ not need checking per host.
 
 **The file is mode `0640`, and in practice that means root.** Checked
 on a running host rather than reasoned about: the file is owned by uid
-`10001`, group `65533`, and **neither has an account on the host** —
+`10001`, and the group is **`root`** -- checked again on 20
+December on a stock Debian 13 host, where it reads
+`-rw-r----- 1 10001 root`. An earlier reading of `65533` is not what
+this deployment shows. uid 10001 has no account on the host —
 they are the container's, and `getent` finds nothing for either. So
 there is no host user who can read it by group membership, and a
 non-root read fails.

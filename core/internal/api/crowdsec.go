@@ -159,6 +159,9 @@ func (a *API) csBan(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) csUnban(w http.ResponseWriter, r *http.Request) {
+	if !a.requirePerm(w, r, auth.PermCrowdSecWrite) {
+		return
+	}
 	c, ok := a.cs(w)
 	if !ok {
 		return
@@ -354,6 +357,9 @@ func (a *API) csLists(w http.ResponseWriter, r *http.Request) {
 // csMute turns a whole source off at the edge without unbanning
 // anything — the decisions stay in CrowdSec and stop being enforced.
 func (a *API) csMute(w http.ResponseWriter, r *http.Request) {
+	if !a.requirePerm(w, r, auth.PermCrowdSecWrite) {
+		return
+	}
 	tid, err := a.tenant(r)
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err)
@@ -473,6 +479,9 @@ func (a *API) agentsList(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) agentBind(w http.ResponseWriter, r *http.Request) {
+	if !a.requirePerm(w, r, auth.PermHostWrite) {
+		return
+	}
 	tid, _ := a.tenant(r)
 	var in struct {
 		AgentID string `json:"agent_id"`
@@ -499,6 +508,9 @@ func (a *API) agentBind(w http.ResponseWriter, r *http.Request) {
 // "rpm-improved" with only a scenario to say where they came from.
 // Without this they could only be removed one address at a time.
 func (a *API) csClearOrigin(w http.ResponseWriter, r *http.Request) {
+	if !a.requirePerm(w, r, auth.PermCrowdSecWrite) {
+		return
+	}
 	tid, err := a.tenant(r)
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err)

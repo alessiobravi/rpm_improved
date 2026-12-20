@@ -2,8 +2,12 @@
 
 What this product does with data that identifies people, what it
 refuses to do, and what it does not yet do. Written after a source
-audit on 2026-11-27; the findings and what came of each are at the
-end, including the ones still open.
+audit on 2026-11-27 and revised on 2026-12-19, when a second audit
+found that one of the assurances below did not hold; the findings and
+what came of each are at the end, including the ones still open.
+
+Who may change what, and what a tenant is allowed to use at all, is in
+[TENANCY.md](TENANCY.md).
 
 ---
 
@@ -87,8 +91,24 @@ an attacker which rule fired is free tuning advice.
 
 ## What was verified, not assumed
 
-- Every one of the **85 mutating routes** refuses a `viewer`, tested
-  by signing in as one. Role separation is real, not aspirational.
+- Every mutating route refuses a `viewer`, **tested by a walk of the
+  route table that fails the build if any write route reaches a handler
+  without saying what permission it needs**, and spot-checked by signing
+  in as one.
+
+  This line previously claimed the same thing on weaker evidence, and it
+  was wrong. 43 handlers authenticated without authorizing: a read-only
+  account could set `waf_mode` to `inactive` on a live site and apply it
+  to the fleet, and did, in a test on 2026-12-19 that was meant to
+  confirm the opposite. `requireAuth` establishes *who* is calling and
+  never *whether they may*; each handler has to ask. The audit that
+  produced the original number counted routes that had a permission
+  constant somewhere in the file rather than routes that checked one,
+  which is why it read as complete.
+
+  Checking by hand is what failed. The walk is in
+  `core/internal/api/authorization_test.go` and it fails loudly, which is
+  the only version of this claim worth printing.
 - API tokens carry scopes; the middleware requires `write` for any
   mutation and `apply` for an apply.
 - Cookie sessions require a custom header on mutations, alongside

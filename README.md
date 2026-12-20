@@ -153,6 +153,10 @@ an incident.
 - **Multi-node from day one** — one site across several proxies, each
   getting only what is placed on it; drain one for maintenance without
   taking the site down. [More](docs/FRONTENDS.md)
+- **Several customers on one installation** — separate configuration,
+  people and protection per tenant, three roles, and a platform owner who
+  decides what each tenant may switch on and which engines it runs on.
+  [More](docs/TENANCY.md)
 - **API first** — every screen is the public API; the interface can be
   replaced entirely. [More](docs/API.md)
 - **Built from packages** — five images, no vendored binaries, no

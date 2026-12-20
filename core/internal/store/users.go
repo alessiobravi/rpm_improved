@@ -5,12 +5,36 @@ import (
 	"errors"
 )
 
-// Users lists every account for the command line. Password material is never
+// Users lists every account in an organisation. Password material is never
 // selected here, so nothing sensitive reaches a terminal or a shell history.
+//
+// roles and platform_admin were not selected, so every account came back
+// with roles null. That was invisible while this fed only `rpm-core user
+// list`, which prints what it is given; the moment a screen showed the
+// list it reported every person as having no role -- owners included --
+// and a role picker defaulting to the weakest one. Changing somebody's
+// role from a screen that cannot say what their role is would be a
+// demotion dressed as a correction.
 func (s *Store) Users(ctx context.Context, tenant int64) ([]User, error) {
+	// Listed by MEMBERSHIP, not by the home column.
+	//
+	// app_user.tenant_id is only where somebody lands at sign-in. Listing
+	// by it meant a person given a second tenant did their work there and
+	// never appeared in its user list: the owner of that tenant could not
+	// see who had access, which is the one question the screen exists to
+	// answer.
+	//
+	// The role shown is the role HERE, from the membership, not the one
+	// they hold in whichever tenant they happen to call home.
 	rows, err := s.Pool.Query(ctx,
-		`SELECT id, email, name, totp_enrolled, is_disabled FROM app_user
-		 WHERE tenant_id=$1 ORDER BY id`, tenant)
+		`SELECT u.id, u.email, u.name, u.totp_enrolled, u.is_disabled,
+		        m.roles, u.platform_admin, u.last_login_at::text,
+		        (u.tenant_id = m.tenant_id) AS home,
+		        (SELECT count(*) FROM user_tenant x WHERE x.user_id = u.id) AS tenant_count
+		   FROM user_tenant m
+		   JOIN app_user u ON u.id = m.user_id
+		  WHERE m.tenant_id = $1
+		  ORDER BY u.id`, tenant)
 	if err != nil {
 		return nil, err
 	}
@@ -18,7 +42,8 @@ func (s *Store) Users(ctx context.Context, tenant int64) ([]User, error) {
 	out := []User{}
 	for rows.Next() {
 		var u User
-		if err := rows.Scan(&u.ID, &u.Email, &u.Name, &u.TOTPEnrolled, &u.Disabled); err != nil {
+		if err := rows.Scan(&u.ID, &u.Email, &u.Name, &u.TOTPEnrolled, &u.Disabled,
+			&u.Roles, &u.PlatformAdmin, &u.LastLoginAt, &u.HomeHere, &u.TenantCount); err != nil {
 			return nil, err
 		}
 		out = append(out, u)
@@ -219,10 +244,20 @@ func (s *Store) CreateFederatedUser(ctx context.Context, tenant int64, email, na
 	// must_change_pw is false and the hash is empty: there is no local
 	// password to change, and prompting for one would ask the person to
 	// set a credential this account is specifically not supposed to have.
+	// With the membership, in one statement: the user list is built from
+	// user_tenant, so an account without one is invisible on the screen
+	// meant to show it. DO NOTHING on both, because this runs on every
+	// OIDC sign-in and the second one onwards is expected to collide.
 	_, err := s.Pool.Exec(ctx, `
-		INSERT INTO app_user (tenant_id, email, name, password_hash, roles, must_change_pw)
-		VALUES ($1, lower($2), $3, '', $4, false)
-		ON CONFLICT (tenant_id, email) DO NOTHING`, tenant, email, name, roles)
+		WITH u AS (
+			INSERT INTO app_user (tenant_id, email, name, password_hash, roles, must_change_pw)
+			VALUES ($1, lower($2), $3, '', $4, false)
+			ON CONFLICT (tenant_id, email) DO NOTHING
+			RETURNING id
+		)
+		INSERT INTO user_tenant (user_id, tenant_id, roles)
+		SELECT id, $1, $4 FROM u
+		ON CONFLICT DO NOTHING`, tenant, email, name, roles)
 	return friendly(err)
 }
 

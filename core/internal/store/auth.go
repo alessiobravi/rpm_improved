@@ -18,7 +18,7 @@ type User struct {
 	Name         string   `json:"name"`
 	Email        string   `json:"email"`
 	Roles        []string `json:"roles"`
-	Disabled     bool     `json:"-"`
+	Disabled     bool     `json:"disabled"`
 	TOTPEnrolled bool     `json:"totp_enrolled"`
 	MustChangePW bool     `json:"must_change_password"`
 	PasswordHash string   `json:"-"`
@@ -31,6 +31,12 @@ type User struct {
 	// PlatformAdmin administers EVERY organisation. Distinct from owner,
 	// who owns one.
 	PlatformAdmin bool `json:"platform_admin,omitempty"`
+	// HomeHere is whether the tenant being listed is the one this person
+	// lands in at sign-in; TenantCount is how many they belong to. Both
+	// are per-listing facts rather than properties of the account, so
+	// they are only set by Users().
+	HomeHere    bool `json:"home_here,omitempty"`
+	TenantCount int  `json:"tenant_count,omitempty"`
 }
 
 var ErrNoUser = errors.New("no such user")
@@ -84,12 +90,43 @@ func (s *Store) CreateUser(ctx context.Context, tenantID int64, name, email, pas
 	if err != nil {
 		return nil, err
 	}
+	// The account and its membership in one statement.
+	//
+	// They were two facts and only one was written: the user list is
+	// built from user_tenant, so an account created without a membership
+	// was made successfully, reported successfully, given a password --
+	// and never appeared on the screen that is supposed to show it. One
+	// statement, so there is no window in which half of it is true.
 	var id int64
 	if err := s.Pool.QueryRow(ctx, `
-		INSERT INTO app_user(tenant_id, name, email, password_hash, roles)
-		VALUES ($1,$2,lower($3),$4,$5) RETURNING id`,
+		WITH u AS (
+			INSERT INTO app_user(tenant_id, name, email, password_hash, roles)
+			VALUES ($1,$2,lower($3),$4,$5) RETURNING id
+		), m AS (
+			INSERT INTO user_tenant (user_id, tenant_id, roles)
+			SELECT id, $1, $5 FROM u
+		)
+		SELECT id FROM u`,
 		tenantID, name, email, hash, roles).Scan(&id); err != nil {
 		return nil, err
+	}
+	// The account that sets an installation up administers it.
+	//
+	// A migration granted this to the oldest account, which works when a
+	// version with users is upgraded and does nothing at all on a fresh
+	// install: migrations run before anybody has registered, so the
+	// UPDATE matched no rows, and nothing here ever set the flag
+	// afterwards. The result was an installation with no platform owner,
+	// where nobody could create a second organisation -- and the only
+	// symptom was that the button appeared to do nothing.
+	//
+	// Written as a condition rather than a check-then-set so two
+	// registrations racing on an empty installation cannot both win.
+	if _, err := s.Pool.Exec(ctx, `
+		UPDATE app_user SET platform_admin = true
+		WHERE id = $1 AND NOT EXISTS (SELECT 1 FROM app_user WHERE id <> $1)`,
+		id); err != nil {
+		return nil, fmt.Errorf("created the account but could not make it the platform owner: %w", err)
 	}
 	return s.UserByID(ctx, id)
 }

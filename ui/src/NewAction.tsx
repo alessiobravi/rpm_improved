@@ -42,8 +42,12 @@ export function useNewActions(key: string, actions: Action[]) {
   }, [key, sig, set, drop]);
 }
 
+/** An empty label means the screen has no action to offer -- the caller
+ *  is usually deciding on a permission. It used to register the action
+ *  anyway, which drew a primary button with no text on it. */
 export function useNewAction(label: string, run: () => void) {
-  useNewActions(label, useMemo(() => [{ label, run, primary: true }], [label, run]));
+  useNewActions(label, useMemo(
+    () => (label ? [{ label, run, primary: true }] : []), [label, run]));
 }
 
 const SVG = {

@@ -1,0 +1,27 @@
+title: "RPM Improved: a block was lifted"
+id: 7eee665e-181e-54a6-a21a-b0d19de9bee6
+status: experimental
+description: |
+      Somebody removed a ban or allowed a source that was being refused.
+      
+      Routine and usually deliberate, which is why it is not high. It is also how somebody who has reached the panel quietly readmits themselves.
+references:
+    - https://github.com/alessiobravi/rpm_improved/blob/main/integrations/wazuh/README.md
+author: RPM Improved
+date: 2026-12-20
+logsource:
+    product: rpm-improved
+detection:
+    selection:
+        event.dataset: 'rpm-improved.audit'
+        event.action:
+            - 'crowdsec.unban'
+            - 'source.allow'
+            - 'crowdsec.origin'
+    condition: selection
+falsepositives:
+    - Clearing a false positive
+level: medium
+tags:
+    - rpm-improved
+    - rpm.legacy_rule_id.110024

@@ -1,0 +1,30 @@
+title: "RPM Improved: an account was changed"
+id: f3e54f2b-a157-564b-98ae-3039953fa117
+status: experimental
+description: |
+      An account was created, deleted, disabled, enabled, or had its role changed.
+      
+      Separate from configuration because the blast radius differs: a changed host affects one site, a changed account affects every site that account can reach, and it outlives the session that made it.
+references:
+    - https://github.com/alessiobravi/rpm_improved/blob/main/integrations/wazuh/README.md
+author: RPM Improved
+date: 2026-12-20
+logsource:
+    product: rpm-improved
+detection:
+    selection:
+        event.dataset: 'rpm-improved.audit'
+        event.action:
+            - 'user.create'
+            - 'user.delete'
+            - 'user.disable'
+            - 'user.enable'
+            - 'user.roles'
+            - 'user.created_via_oidc'
+    condition: selection
+falsepositives:
+    - Onboarding and offboarding
+level: high
+tags:
+    - rpm-improved
+    - rpm.legacy_rule_id.110025

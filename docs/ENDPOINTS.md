@@ -1,9 +1,9 @@
 # Endpoint reference
 
-Generated from the route table by `scripts/gen-docs.py` on 2026-12-16.
+Generated from the route table by `scripts/gen-docs.py` on 2026-12-20.
 Do not edit by hand: re-run the script instead.
 
-213 routes across 59 groups. Everything under `/api/v1`
+225 routes across 63 groups. Everything under `/api/v1`
 needs a session that has cleared its second factor, or a bearer token
 with the right scope, **except** the handful marked **public** — each
 exists to work for somebody who cannot sign in, and each is off unless
@@ -131,6 +131,12 @@ Narrative, worked examples and the authentication model are in
 | `DELETE` | `/api/v1/cache-profiles/{id}` | `deleteCacheProfile` |  |
 | `PUT` | `/api/v1/cache-profiles/{id}` | `updateCacheProfile` |  |
 
+## capabilities
+
+| Method | Path | Handler | |
+|---|---|---|---|
+| `GET` | `/api/v1/capabilities` | `listCapabilities` |  |
+
 ## capacity
 
 | Method | Path | Handler | |
@@ -212,6 +218,12 @@ Narrative, worked examples and the authentication model are in
 | Method | Path | Handler | |
 |---|---|---|---|
 | `POST` | `/api/v1/enrol` | `redeemEnrolment` |  |
+
+## entitlements
+
+| Method | Path | Handler | |
+|---|---|---|---|
+| `GET` | `/api/v1/entitlements` | `myEntitlements` |  |
 
 ## events
 
@@ -299,6 +311,12 @@ Narrative, worked examples and the authentication model are in
 | `POST` | `/api/v1/import/npm/apply` | `npmApply` |  |
 | `POST` | `/api/v1/import/npm/plan` | `npmPlan` |  |
 | `POST` | `/api/v1/import/plan` | `importPlan` |  |
+
+## my
+
+| Method | Path | Handler | |
+|---|---|---|---|
+| `GET` | `/api/v1/my/tenants` | `myTenants` |  |
 
 ## nodes
 
@@ -448,6 +466,17 @@ Narrative, worked examples and the authentication model are in
 | `DELETE` | `/api/v1/streams/{id}` | `deleteStream` |  |
 | `PUT` | `/api/v1/streams/{id}` | `saveStream` |  |
 
+## tenants
+
+| Method | Path | Handler | |
+|---|---|---|---|
+| `GET` | `/api/v1/tenants` | `listOrgs` |  |
+| `POST` | `/api/v1/tenants` | `createOrg` |  |
+| `GET` | `/api/v1/tenants/{id}/capabilities` | `tenantCapabilities` |  |
+| `PUT` | `/api/v1/tenants/{id}/capabilities` | `setTenantCapabilities` |  |
+| `GET` | `/api/v1/tenants/{id}/engines` | `tenantEngines` |  |
+| `PUT` | `/api/v1/tenants/{id}/engines` | `setTenantEngines` |  |
+
 ## ui-build
 
 | Method | Path | Handler | |
@@ -488,7 +517,10 @@ Narrative, worked examples and the authentication model are in
 | `DELETE` | `/api/v1/users/{id}` | `deleteUser` |  |
 | `POST` | `/api/v1/users/{id}/disable` | `disableUser` |  |
 | `POST` | `/api/v1/users/{id}/enable` | `enableUser` |  |
+| `PUT` | `/api/v1/users/{id}/platform-owner` | `setPlatformOwner` |  |
 | `PUT` | `/api/v1/users/{id}/roles` | `setRoles` |  |
+| `GET` | `/api/v1/users/{id}/tenants` | `userTenants` |  |
+| `PUT` | `/api/v1/users/{id}/tenants` | `setUserTenants` |  |
 
 ## validate-snippet
 

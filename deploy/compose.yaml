@@ -16,7 +16,11 @@ services:
     restart: unless-stopped
     # Required by the open-appsec attachment: shared-memory IPC with the agent.
     ipc: service:appsec-agent
-    depends_on: [appsec-agent]
+    depends_on:
+      appsec-agent:
+        condition: service_started
+      rpm-core:
+        condition: service_healthy
     # The entrypoint reads RPM_AGENT_* and RPM_COUNTERS_URL from here.
     env_file:
       - .env
@@ -130,6 +134,20 @@ services:
     depends_on:
       rpm-db:
         condition: service_healthy
+    # So the proxy can wait for this name to resolve.
+    #
+    # nginx treats an upstream it cannot resolve as fatal, and every
+    # rendered host file names rpm-core:8081 for the panel. On a full
+    # `compose up` the proxy therefore started, failed, and was
+    # restarted by the policy until rpm-core happened to be up: four
+    # times, about five seconds, with no edge serving for that window.
+    # It recovered on its own, which is why it was never noticed.
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8081/api/v1/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 5s
     # Everything .env holds, inside the container.
     #
     # .env.example documents every variable the code reads, and compose
@@ -207,6 +225,15 @@ services:
       # that only behind something that controls who connects.
       - "${RPM_PANEL_BIND:-127.0.0.1}:${RPM_PANEL_PORT:-81}:8081"
     volumes:
+      # Read-only: what the Wazuh agent on this host is doing with the
+      # event feed, so the SIEM screen can say whether it is connected
+      # and reading rather than only describing what we write.
+      #
+      # Optional. Without it the panel says it cannot see, which is
+      # honest; with it, two state files the agent already writes answer
+      # the question that cost this integration four days. Nothing is
+      # written back, and the agent needs no API and no credential.
+      - /var/ossec/var/run:/host/wazuh:ro
       - csctl:/ext/crowdsec
       # Events for a collector agent to read.
       #

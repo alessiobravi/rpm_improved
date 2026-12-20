@@ -14,6 +14,11 @@
 # sample-events.json beside this file holds one of every shape for
 # exactly that.
 
+# Computed as uuid5(NAMESPACE_DNS, "decoder/rpm-improved/0"). A 5.0
+# manager derived exactly this value when it loaded the decoder, so the
+# id is the manager's and not an invention of ours.
+id: dc866896-9a96-5bc1-9626-340661c44977
+
 name: decoder/rpm-improved/0
 
 metadata:
@@ -26,10 +31,17 @@ metadata:
   versions:
     - "0.7.8"
   references:
-    - https://github.com/alessiobravi/rpm_improved/blob/main/integrations/wazuh5/README.md
+    - https://github.com/alessiobravi/rpm_improved/blob/main/integrations/wazuh/README.md
 
 parents:
-  - decoder/integrations/0
+  # decoder/core-wazuh-message/0, not decoder/integrations/0.
+  #
+  # decoder/integrations/0 exists on no manager: of the 511 decoders a
+  # 5.0 policy ships, 377 use core-wazuh-message and none use that one.
+  # A decoder whose parent does not resolve is loaded, enabled, listed --
+  # and never reached. It is the shape of defect this integration keeps
+  # producing: present, plausible, and unreachable.
+  - decoder/core-wazuh-message/0
 
 # No check here. At this stage event.original is still a raw string,
 # so there is nothing to dereference: a test on event.original.product

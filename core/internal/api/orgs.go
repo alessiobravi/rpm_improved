@@ -2,6 +2,7 @@ package api
 
 import (
 	"errors"
+	"github.com/alessiobravi/rpm_improved/core/internal/auth"
 	"net/http"
 	"regexp"
 	"strings"
@@ -73,6 +74,22 @@ func (a *API) createOrg(w http.ResponseWriter, r *http.Request) {
 	id, err := a.Svc.Store.CreateTenant(r.Context(), in.Name, in.Slug)
 	if err != nil {
 		fail(w, status(err), err)
+		return
+	}
+	// Granted everything, then narrowed.
+	//
+	// The other way round -- a new tenant with nothing -- reads as a
+	// fault rather than as a new tenant: its owner signs in, finds every
+	// protection control refused, and cannot tell an empty grant from a
+	// broken installation.
+	if err := a.Svc.Store.GrantEverything(r.Context(), id, auth.CapabilityKeys()); err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	// And on every engine this installation has, for the same reason: a
+	// tenant with no engine cannot place a site anywhere.
+	if err := a.Svc.Store.GrantAllNodes(r.Context(), id); err != nil {
+		fail(w, http.StatusInternalServerError, err)
 		return
 	}
 	tid, _ := a.tenant(r)

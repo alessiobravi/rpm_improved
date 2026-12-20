@@ -1,6 +1,7 @@
 package api
 
 import (
+	"github.com/alessiobravi/rpm_improved/core/internal/auth"
 	"net/http"
 	"strings"
 
@@ -18,6 +19,9 @@ import (
 // It reuses the same probes the health loop runs, so a green answer
 // here means the same thing it will mean on the host list afterwards.
 func (a *API) preflight(w http.ResponseWriter, r *http.Request) {
+	if !a.requirePerm(w, r, auth.PermHostApply) {
+		return
+	}
 	var in struct {
 		Scheme string `json:"scheme"`
 		Host   string `json:"host"`

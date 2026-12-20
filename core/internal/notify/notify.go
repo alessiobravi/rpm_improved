@@ -57,12 +57,21 @@ var client = &http.Client{Timeout: 10 * time.Second}
 // Send delivers one event. The error is meant to be stored against the
 // target: a webhook that has been failing for a week should be visible in
 // the panel, not only in a log nobody reads.
-func Send(ctx context.Context, t Target, e Event) error {
+// Send delivers one alert through one target, using the relay belonging
+// to the organisation the alert is about.
+//
+// The relay used to be a package variable set at startup, on the stated
+// grounds that an installation has exactly one. With an organisation
+// per customer that is no longer true, and a global would have meant
+// every alert leaving through whichever relay was configured last --
+// one customer's mail server, with their from-address, carrying another
+// customer's attack reports.
+func Send(ctx context.Context, relay SMTP, t Target, e Event) error {
 	switch t.Kind {
 	case "webhook":
 		return sendWebhook(ctx, t, e)
 	case "email":
-		return sendEmail(ctx, t, e)
+		return sendEmail(ctx, relay, t, e)
 	case "telegram":
 		return sendTelegram(ctx, t, e)
 	}

@@ -3,6 +3,7 @@ package api
 import (
 	"errors"
 	"fmt"
+	"github.com/alessiobravi/rpm_improved/core/internal/auth"
 	"net/http"
 	"strings"
 	"time"
@@ -56,6 +57,9 @@ func (a *API) decisionOrigin(r *http.Request) (string, string) {
 }
 
 func (a *API) sourceBan(w http.ResponseWriter, r *http.Request) {
+	if !a.requirePerm(w, r, auth.PermCrowdSecWrite) {
+		return
+	}
 	c, ok := a.cs(w)
 	if !ok {
 		return
@@ -113,6 +117,9 @@ func (a *API) sourceBan(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) sourceAllow(w http.ResponseWriter, r *http.Request) {
+	if !a.requirePerm(w, r, auth.PermCrowdSecWrite) {
+		return
+	}
 	c, ok := a.cs(w)
 	if !ok {
 		return

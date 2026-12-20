@@ -240,9 +240,25 @@ filesystem, so a site that had force SSL arrives with it off and the import
 says which. Encrypted backup and restore of the whole database, proven by
 destroying the lab and rebuilding from the archive.
 
-**Per organisation.** Several customers on one installation, each seeing only
-its own. Enforced from the signed-in user and swept endpoint by endpoint with
-two real organisations rather than assumed.
+**Multi-tenant.** Several customers on one installation, each seeing only its
+own sites, certificates, protection, alerts and people. Enforced from the
+signed-in user and swept endpoint by endpoint with two real tenants rather
+than assumed. A platform owner can act in another tenant, which is a mode
+entered and left deliberately and shown in a banner throughout.
+
+**Three roles, and a separate platform-owner flag.** Owner runs the tenant
+and its people, operator changes and applies configuration, viewer reads. The
+flag is what separates running the installation from running one customer, and
+an installation always has at least one holder.
+
+**Per-tenant entitlements.** A platform owner decides what each tenant is
+*allowed* to switch on — WAF, shaper, IP reputation, country filtering, cache,
+access lists, client certificates — and which engines it may place sites on.
+A capability is not a permission: an owner with every permission still cannot
+use something their tenant was never granted. Withdrawing one a live site uses
+is refused and names the sites, because taking protection off a running site
+as a side effect of a billing change is not something either screen would
+show you.
 
 **Traffic shaping.** A genuine bandwidth ceiling per host, connection and
 request limits, measured in the lab at within one percent of what was asked

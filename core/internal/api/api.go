@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/alessiobravi/rpm_improved/core/internal/auth"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -102,6 +103,8 @@ func (a *API) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/enrol", a.redeemEnrolment)
 
 	protected := http.NewServeMux()
+	a.entitlementRoutes(protected)
+	a.membershipRoutes(protected)
 	a.authProtected(protected)
 	a.passkeyProtected(protected)
 	a.resourceRoutes(protected)
@@ -344,6 +347,9 @@ func (a *API) listHosts(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) patchHost(w http.ResponseWriter, r *http.Request) {
+	if !a.requirePerm(w, r, auth.PermHostWrite) {
+		return
+	}
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
 		fail(w, http.StatusBadRequest, errors.New("invalid host id"))
@@ -373,6 +379,15 @@ func (a *API) patchHost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// An empty body changed nothing and still reported a pending apply.
+	// Protection is a different permission from configuration. A
+	// read-only account set waf_mode to inactive on a live site through
+	// this endpoint and the WAF stopped inspecting it, so the field is
+	// checked for what it actually is rather than for the shape of the
+	// request carrying it.
+	if (body.WAFMode != nil || body.WAFProfile != nil) &&
+		!a.requirePerm(w, r, auth.PermPolicyWrite) {
+		return
+	}
 	if body.Enabled == nil && body.WAFMode == nil && body.WAFProfile == nil {
 		fail(w, http.StatusBadRequest, errors.New(
 			"nothing to change: name enabled, waf_mode or waf_profile_id"))
@@ -381,6 +396,14 @@ func (a *API) patchHost(w http.ResponseWriter, r *http.Request) {
 	tid, err := a.tenant(r)
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	// Permission says this PERSON may change a policy; the grant says
+	// their TENANT is allowed to have one at all. Both, and in that
+	// order, because the first is about the account and the second about
+	// what was sold.
+	if (body.WAFMode != nil || body.WAFProfile != nil) &&
+		!a.entitled(w, r, tid, "waf") {
 		return
 	}
 	if body.Enabled != nil {
@@ -485,6 +508,9 @@ func (a *API) listRevisions(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) apply(w http.ResponseWriter, r *http.Request) {
+	if !a.requirePerm(w, r, auth.PermHostApply) {
+		return
+	}
 	tid, _ := a.tenant(r)
 	var body struct {
 		Message string `json:"message"`

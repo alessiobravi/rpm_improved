@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { CSConsole } from "./CSConsole";
 import { Sec, Section, Pill, Loading, Empty, Field, Toggle } from "./ui";
 import { MailRelay } from "./Alerts";
+import { AgentPanel } from "./AgentPanel";
 import { notify, useErrorToast } from "./Toasts";
 import { useDirtyForm, SaveBar } from "./Dirty";
 import { get, post, put, del, Unauthorized,
@@ -58,9 +59,6 @@ export function SettingsScreen({ onChanged }: { onChanged: () => void }) {
   const [acmeEmail, setAcmeEmail] = useState("");
   const [acmeDir, setAcmeDir] = useState("");
   const [siemOn, setSiemOn] = useState(false);
-  const [siemHost, setSiemHost] = useState("");
-  const [siemPort, setSiemPort] = useState("514");
-  const [siemProto, setSiemProto] = useState("udp");
   const [siemAudit, setSiemAudit] = useState(true);
   const [siemFile, setSiemFile] = useState("");
   const [siemTesting, setSiemTesting] = useState(false);
@@ -81,9 +79,6 @@ export function SettingsScreen({ onChanged }: { onChanged: () => void }) {
       setAcmeEmail(a.acme_email ?? "");
       setAcmeDir(a.acme_directory ?? "");
       setSiemOn(a.siem_enabled ?? false);
-      setSiemHost(a.siem_host ?? "");
-      setSiemPort(String(a.siem_port ?? 514));
-      setSiemProto(a.siem_protocol ?? "udp");
       setSiemAudit(a.siem_audit ?? true);
       setSiemFile(a.siem_file ?? "");
       setLoaded(true);
@@ -111,9 +106,12 @@ export function SettingsScreen({ onChanged }: { onChanged: () => void }) {
         acme_email: acmeEmail.trim(),
         acme_directory: acmeDir.trim(),
         siem_enabled: siemOn,
-        siem_host: siemHost.trim(),
-        siem_port: Number(siemPort) || 514,
-        siem_protocol: siemProto,
+        // The syslog transport was removed on 20 December 2026: a Wazuh
+        // 5.0 manager cannot receive it, UDP loses events without saying
+        // so, and the file this panel writes is read by every other
+        // collector too -- Filebeat, Fluent Bit, Vector, Splunk, rsyslog
+        // imfile. An empty host keeps the server's network path off.
+        siem_host: "",
         siem_audit: siemAudit,
         siem_file: siemFile.trim(),
       });
@@ -317,78 +315,38 @@ export function SettingsScreen({ onChanged }: { onChanged: () => void }) {
             agent on this host reads it and does the talking. Leaving
             that unsaid made the empty address box above look like a
             setting somebody had forgotten to fill in. */}
-        <p className="hint">
-          <b>How this reaches Wazuh 5.0.</b> Three steps, and RPM is only the first:
-        </p>
-        <ol className="hint" style={{ marginTop: 0, paddingLeft: 22 }}>
-          <li>RPM appends every event to this file.</li>
-          <li>
-            A Wazuh agent tails it, named in a{" "}
-            <span className="mono">&lt;localfile&gt;</span> block in{" "}
-            <span className="mono">/var/ossec/etc/ossec.conf</span> with{" "}
-            <span className="mono">&lt;log_format&gt;json&lt;/log_format&gt;</span>.
-            Normally installed <b>on the host</b> rather than beside these
-            containers: a Wazuh agent is a host agent, and its other modules —
-            file integrity, SCA, rootcheck, the system&rsquo;s own logs — watch the
-            machine. In a sidecar they watch a container instead, and the agent
-            re-registers each time it is recreated. A sidecar sharing the volume
-            still works if you cannot install on the host, and for shipping this
-            file alone it costs you only those modules.
-          </li>
-          <li>That agent ships to your manager over mutual TLS on port 1517.</li>
-        </ol>
-        <p className="hint">
-          <b>One agent, here — not one per frontend.</b> Every proxy sends what
-          open-appsec saw to this control plane, and this is the only component
-          that writes the file. Nine frontends still need one Wazuh agent, on the
-          host serving this page. An agent enrolled on a frontend instead finds
-          no file there and reports nothing, while the frontend itself looks
-          perfectly healthy.
-        </p>
-        <p className="hint">
-          <b>So there is no Wazuh address, and no enrolment, in this panel.</b> Nothing
-          here would use them. The manager&rsquo;s address lives in the agent&rsquo;s own
-          config, and the agent registers itself with a single-use token your Wazuh
-          administrator issues — <span className="mono">agent-auth</span> on this host,
-          outside RPM entirely. If forwarding is on and this file is filling, our side
-          is done; whether anything arrives is then a question about the agent, not
-          about this screen.
-        </p>
-        <p className="hint">
-          <b>A file is the only transport Wazuh 5.0 accepts.</b> 5.0 removed the syslog
-          receiver — removed, not deprecated — so a 5.0 manager pointed at port 514
-          below is listening to nothing. The file must sit directly under{" "}
-          <span className="mono">/var/log/rpm</span>; on the host it is the{" "}
-          <span className="mono">rpm_events</span> volume, which is{" "}
-          <span className="mono">/var/lib/docker/volumes/rpm_events/_data/</span> unless
-          you replaced it with a bind mount. It is written mode{" "}
-          <span className="mono">0640</span> by a container user with no account on the
-          host, so the agent reads it as root. Decide between the volume and a bind
-          mount <b>before</b> enrolling an agent: moving it afterwards leaves the agent
-          tailing a file nobody writes, and nothing on either side says so.
-        </p>
-        <p className="hint">
-          Decoders and rules are in <span className="mono">integrations/wazuh5/</span> for
-          Wazuh 5.0, and <span className="mono">integrations/wazuh/</span> for 4.x. They turn
-          each line into fields you can alert on, and rank an attack that was
-          <b> not</b> blocked above one that was.
-        </p>
+          {/* What the agent is actually doing, rather than three
+              paragraphs explaining what it ought to do.
 
-        <Field label="Or send it over the network"
-          hint="Syslog to a Graylog input, a Wazuh 4.x manager, or anything else that listens. Leave the address empty to use the file only.">
-          <div className="fr">
-            <input className="inp mono" value={siemHost} placeholder="wazuh.example.net"
-              onChange={(e) => setSiemHost(e.target.value)} />
-            <input className="inp mono" type="number" min={1} max={65535} value={siemPort}
-              style={{ maxWidth: 120 }}
-              onChange={(e) => setSiemPort(e.target.value)} />
-            <select className="inp" style={{ maxWidth: 120 }} value={siemProto}
-              onChange={(e) => setSiemProto(e.target.value)}>
-              <option value="udp">UDP</option>
-              <option value="tcp">TCP</option>
-            </select>
-          </div>
-        </Field>
+              This panel used to carry about four hundred words of prose:
+              how the transport works, where to install the agent, why
+              there is no manager address here. All of it true, none of
+              it answering the only question an operator has while
+              looking at this screen -- is it working right now. Four
+              days of this integration were spent on questions the agent
+              answers itself in two state files that anybody with a
+              shell could read. So we read them. */}
+          <AgentPanel feed={siemFile} />
+
+          <p className="hint">
+            <b>One agent, on this host — not one per frontend.</b> Every proxy
+            sends what open-appsec saw to this control plane, and this is the
+            only component that writes the file. Nine frontends still need one
+            agent for RPM, here. Enrolling a frontend gains nothing <i>here</i>:
+            it writes no event file. Whether you want agents on the frontends
+            anyway is a separate question with a different answer — they are
+            hosts, and an agent watches hosts.
+          </p>
+          <p className="hint">
+            <b>There is no manager address on this screen, and no enrolment.</b>{" "}
+            On Wazuh 5.0 the agent enrols with a <b>token</b> that carries the
+            manager&rsquo;s address and trust anchor, so nothing here would use
+            them. Run it as root on this host, outside RPM:{" "}
+            <span className="mono">wazuh-agent-auth --token-file /root/token</span>.{" "}
+            <span className="mono">WAZUH_MANAGER</span> does nothing on 5.0.{" "}
+            <a href="https://github.com/alessiobravi/rpm_improved/blob/main/docs/WAZUH-ONBOARDING.md"
+               target="_blank" rel="noreferrer">The runbook</a> has the rest.
+          </p>
         <p className="hint">
           Port 514 is the syslog default. A Wazuh manager&rsquo;s 1514 is for its own
           agents and will not take this. UDP loses events silently under load and cannot
@@ -404,15 +362,13 @@ export function SettingsScreen({ onChanged }: { onChanged: () => void }) {
           hint="Who changed what, alongside the attacks. Leave this on: an administrator weakening protection — a profile set to detect-only, an exception added — arrives on THIS feed, not the attack feed. It is the first thing an intruder does after reaching this panel, so turning it off removes the detection you most want."
           on={siemAudit} set={setSiemAudit} />
         <div style={{ marginTop: 10 }}>
-          <button type="button" className="btn" disabled={siemTesting || (!siemHost.trim() && !siemFile.trim())}
+          <button type="button" className="btn" disabled={siemTesting || !siemFile.trim()}
             onClick={async () => {
               setSiemTesting(true);
               try {
                 const r = await post<{ note?: string }>("/siem/test", {
-                  siem_host: siemHost.trim(),
+                  siem_host: "",
                   siem_file: siemFile.trim(),
-                  siem_port: Number(siemPort) || 514,
-                  siem_protocol: siemProto,
                 });
                 notify("ok", r.note || "Sent.");
               } catch (e) {
@@ -465,7 +421,7 @@ export function SettingsScreen({ onChanged }: { onChanged: () => void }) {
     <SaveBar formKey="settings-page" ownSave={save} busy={busy}
       values={loaded && locLoaded ? { allow, trusted, loc, failOpen, failMode,
         statusOn, statusTitle, acmeOn, acmeEmail, acmeDir,
-        siemOn, siemHost, siemPort, siemProto, siemAudit } : null} />
+        siemOn, siemAudit } : null} />
 
   </>);
 }

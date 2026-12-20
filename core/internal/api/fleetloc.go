@@ -1,6 +1,7 @@
 package api
 
 import (
+	"github.com/alessiobravi/rpm_improved/core/internal/auth"
 	"net"
 	"net/http"
 
@@ -49,6 +50,9 @@ func (a *API) fleetLocation(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) fleetLocationSave(w http.ResponseWriter, r *http.Request) {
+	if !a.requirePerm(w, r, auth.PermSettingsWrite) {
+		return
+	}
 	tid, err := a.tenant(r)
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err)

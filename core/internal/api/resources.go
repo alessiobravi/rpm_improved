@@ -156,6 +156,9 @@ func (a *API) createHost(w http.ResponseWriter, r *http.Request) {
 	if !a.mayAttachProfile(w, r, tid, 0, in.WAFProfileID) {
 		return
 	}
+	if !a.mayConfigure(w, r, tid, in) {
+		return
+	}
 	id, err := a.Svc.Store.CreateHost(r.Context(), tid, in)
 	if err != nil {
 		fail(w, status(err), err)
@@ -198,6 +201,9 @@ func (a *API) getHost(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) updateHost(w http.ResponseWriter, r *http.Request) {
+	if !a.requirePerm(w, r, auth.PermHostWrite) {
+		return
+	}
 	id, err := pathID(r)
 	if err != nil {
 		fail(w, http.StatusBadRequest, err)
@@ -214,6 +220,9 @@ func (a *API) updateHost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !a.mayAttachProfile(w, r, tid, id, in.WAFProfileID) {
+		return
+	}
+	if !a.mayConfigure(w, r, tid, in) {
 		return
 	}
 	// Refuse to drop protection by omission.
@@ -287,6 +296,9 @@ func (a *API) listAccessLists(w http.ResponseWriter, r *http.Request) {
 func (a *API) createAccessList(w http.ResponseWriter, r *http.Request) { a.saveAccessList(w, r, 0) }
 
 func (a *API) updateAccessList(w http.ResponseWriter, r *http.Request) {
+	if !a.requirePerm(w, r, auth.PermHostWrite) {
+		return
+	}
 	id, err := pathID(r)
 	if err != nil {
 		fail(w, http.StatusBadRequest, err)
@@ -296,6 +308,9 @@ func (a *API) updateAccessList(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) saveAccessList(w http.ResponseWriter, r *http.Request, id int64) {
+	if !a.requirePerm(w, r, auth.PermHostWrite) {
+		return
+	}
 	tid, err := a.tenant(r)
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err)
@@ -328,6 +343,9 @@ func (a *API) saveAccessList(w http.ResponseWriter, r *http.Request, id int64) {
 }
 
 func (a *API) deleteAccessList(w http.ResponseWriter, r *http.Request) {
+	if !a.requirePerm(w, r, auth.PermHostWrite) {
+		return
+	}
 	id, err := pathID(r)
 	if err != nil {
 		fail(w, http.StatusBadRequest, err)
@@ -359,6 +377,9 @@ func (a *API) listCerts(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) uploadCert(w http.ResponseWriter, r *http.Request) {
+	if !a.requirePerm(w, r, auth.PermCertWrite) {
+		return
+	}
 	tid, err := a.tenant(r)
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err)
@@ -379,6 +400,9 @@ func (a *API) uploadCert(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) deleteCert(w http.ResponseWriter, r *http.Request) {
+	if !a.requirePerm(w, r, auth.PermCertWrite) {
+		return
+	}
 	id, err := pathID(r)
 	if err != nil {
 		fail(w, http.StatusBadRequest, err)
@@ -406,6 +430,9 @@ func (a *API) listRedirects(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) saveRedirect(w http.ResponseWriter, r *http.Request) {
+	if !a.requirePerm(w, r, auth.PermHostWrite) {
+		return
+	}
 	var id int64
 	if r.PathValue("id") != "" {
 		var err error
@@ -430,6 +457,9 @@ func (a *API) saveRedirect(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) deleteRedirect(w http.ResponseWriter, r *http.Request) {
+	if !a.requirePerm(w, r, auth.PermHostWrite) {
+		return
+	}
 	id, err := pathID(r)
 	if err != nil {
 		fail(w, http.StatusBadRequest, err)
@@ -455,6 +485,9 @@ func (a *API) listStreams(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) saveStream(w http.ResponseWriter, r *http.Request) {
+	if !a.requirePerm(w, r, auth.PermHostWrite) {
+		return
+	}
 	var id int64
 	if r.PathValue("id") != "" {
 		var err error
@@ -479,6 +512,9 @@ func (a *API) saveStream(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) deleteStream(w http.ResponseWriter, r *http.Request) {
+	if !a.requirePerm(w, r, auth.PermHostWrite) {
+		return
+	}
 	id, err := pathID(r)
 	if err != nil {
 		fail(w, http.StatusBadRequest, err)
@@ -800,6 +836,9 @@ func (a *API) stats(w http.ResponseWriter, r *http.Request) {
 // applyTrial, applyKeep and applyTrialState are the safety net around
 // an apply that might cut you off from the panel.
 func (a *API) applyKeep(w http.ResponseWriter, r *http.Request) {
+	if !a.requirePerm(w, r, auth.PermHostApply) {
+		return
+	}
 	tid, _ := a.tenant(r)
 	if err := a.Svc.KeepTrial(r.Context(), tid); err != nil {
 		fail(w, http.StatusInternalServerError, err)
@@ -822,6 +861,9 @@ func (a *API) applyTrialState(w http.ResponseWriter, r *http.Request) {
 // applyRollback puts the previous revision back at once, without
 // waiting for a trial to run out.
 func (a *API) applyRollback(w http.ResponseWriter, r *http.Request) {
+	if !a.requirePerm(w, r, auth.PermHostApply) {
+		return
+	}
 	tid, _ := a.tenant(r)
 	t, _ := a.Svc.Store.TrialGet(r.Context(), tid)
 	if t == nil || t.PreviousID == nil {
@@ -845,6 +887,9 @@ func (a *API) applyRollback(w http.ResponseWriter, r *http.Request) {
 // itself. An undo that quietly removed a colleague's account would be
 // a security problem wearing a convenience label.
 func (a *API) applyCancel(w http.ResponseWriter, r *http.Request) {
+	if !a.requirePerm(w, r, auth.PermHostApply) {
+		return
+	}
 	tid, err := a.tenant(r)
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err)
@@ -894,6 +939,9 @@ func (a *API) applySnapshot(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) trialSettingsSave(w http.ResponseWriter, r *http.Request) {
+	if !a.requirePerm(w, r, auth.PermSettingsWrite) {
+		return
+	}
 	tid, err := a.tenant(r)
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err)
@@ -917,6 +965,9 @@ func (a *API) trialSettingsSave(w http.ResponseWriter, r *http.Request) {
 // say whether it works instead of leaving somebody watching a
 // collector to find out.
 func (a *API) siemTest(w http.ResponseWriter, r *http.Request) {
+	if !a.requirePerm(w, r, auth.PermSettingsWrite) {
+		return
+	}
 	if a.SIEM == nil {
 		fail(w, http.StatusNotImplemented, errors.New("forwarding is not available in this build"))
 		return

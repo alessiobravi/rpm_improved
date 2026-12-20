@@ -3,8 +3,9 @@
   "private": true,
   "version": "0.1.0",
   "scripts": {
-    "check": "node tools/check-hooks.mjs",
-    "build": "node tools/fonts.mjs && esbuild src/main.tsx --bundle --minify --target=es2020 --outfile=dist/app.js && cp index.html dist/index.html && cp -r public/. dist/"
+    "check": "node tools/check-hooks.mjs && node tools/check-nav.mjs",
+    "build": "npm run check && npm run typecheck && node tools/fonts.mjs && esbuild src/main.tsx --bundle --minify --target=es2020 --outfile=dist/app.js && cp index.html dist/index.html && cp -r public/. dist/",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "react": "18.3.1",

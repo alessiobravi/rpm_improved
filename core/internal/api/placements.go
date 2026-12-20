@@ -2,6 +2,7 @@ package api
 
 import (
 	"errors"
+	"github.com/alessiobravi/rpm_improved/core/internal/auth"
 	"net/http"
 )
 
@@ -33,6 +34,9 @@ func (a *API) listPlacements(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) setPlacements(w http.ResponseWriter, r *http.Request) {
+	if !a.requirePerm(w, r, auth.PermHostWrite) {
+		return
+	}
 	id, err := pathID(r)
 	if err != nil {
 		fail(w, http.StatusBadRequest, err)
@@ -66,6 +70,9 @@ func (a *API) drainPlacement(w http.ResponseWriter, r *http.Request) { a.setDrai
 func (a *API) resumePlacement(w http.ResponseWriter, r *http.Request) { a.setDrain(w, r, false) }
 
 func (a *API) setDrain(w http.ResponseWriter, r *http.Request, draining bool) {
+	if !a.requirePerm(w, r, auth.PermHostWrite) {
+		return
+	}
 	id, err := pathID(r)
 	if err != nil {
 		fail(w, http.StatusBadRequest, err)
@@ -89,6 +96,9 @@ func (a *API) setDrain(w http.ResponseWriter, r *http.Request, draining bool) {
 }
 
 func (a *API) moveSite(w http.ResponseWriter, r *http.Request) {
+	if !a.requirePerm(w, r, auth.PermHostWrite) {
+		return
+	}
 	id, err := pathID(r)
 	if err != nil {
 		fail(w, http.StatusBadRequest, err)

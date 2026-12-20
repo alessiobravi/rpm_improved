@@ -1,0 +1,27 @@
+title: "RPM Improved: what a tenant may use was changed"
+id: ffb28a71-9aa2-5eb9-a32c-1fd9cce0d53f
+status: experimental
+description: |
+      A capability or engine grant was changed for a tenant.
+      
+      Withdrawing a capability does not disable protection on a live site -- the product refuses that -- but it decides what the tenant may switch on next.
+references:
+    - https://github.com/alessiobravi/rpm_improved/blob/main/integrations/wazuh/README.md
+author: RPM Improved
+date: 2026-12-20
+logsource:
+    product: rpm-improved
+detection:
+    selection:
+        event.dataset: 'rpm-improved.audit'
+        event.action:
+            - 'tenant.capabilities'
+            - 'tenant.engines'
+            - 'organisation.create'
+    condition: selection
+falsepositives:
+    - Onboarding a new tenant
+level: medium
+tags:
+    - rpm-improved
+    - rpm.legacy_rule_id.110027

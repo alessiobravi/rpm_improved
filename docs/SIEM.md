@@ -1,21 +1,25 @@
 # Forwarding to a SIEM
 
-> **Wazuh 5.0 and later need a different transport.** 5.0 removed the
-> syslog receiver outright, and replaced the XML ruleset with Sigma
-> content in the indexer, so the syslog setup below reaches nothing and
-> the XML decoder has nowhere to load. Worse, 5.0 discards events that
-> match no decoder **silently** — a broken integration looks perfectly
-> healthy. Use [integrations/wazuh5/](../integrations/wazuh5/), which
-> ships an agent-readable file transport and Sigma rules. The rest of
-> this page applies to Wazuh 4.x and to any other syslog collector.
+A copy of every attack, and optionally every configuration change,
+written to a file a collector agent reads. The record stays here; this
+is a copy, and nothing waits on it.
 
-A copy of every attack, and optionally every configuration change, sent
-as syslog to a collector you already run. The record stays here; this is
-a copy, and nothing waits on it.
+Configured under **Settings → SIEM and XDR forwarding**, which also
+shows what the local agent is doing with the file: connected, reading,
+how many lines, how many dropped.
 
-Configured under **Settings → SIEM and XDR forwarding**. There is no
-environment variable: a global switch that only exists in a file on the
-host is one the panel cannot show you.
+> **The syslog transport was removed on 20 December 2026**, along with
+> Wazuh 4.x support.
+>
+> Wazuh 5.0 removed its syslog receiver outright, so the transport
+> reached nothing on a current manager. UDP syslog also loses events
+> without saying so, and the first thing it loses under load is a burst
+> — which is an attack.
+>
+> Nothing is lost by the removal: the file is one JSON object per line,
+> which Filebeat, Fluent Bit, Vector, Splunk's forwarder and rsyslog's
+> `imfile` all read as happily as a Wazuh agent does. The file was
+> always the better transport; it is now the only one.
 
 ## What it sends
 
@@ -54,42 +58,86 @@ manager's syslog input.
 
 ## Wazuh
 
-Decoders and rules are in [`integrations/wazuh/`](../integrations/wazuh/).
+The decoder and Sigma rules are in
+[`integrations/wazuh/`](../integrations/wazuh/); installing and
+enrolling the agent is [WAZUH-ONBOARDING.md](WAZUH-ONBOARDING.md).
 
-```sh
-cp integrations/wazuh/rpm_decoders.xml /var/ossec/etc/decoders/
-cp integrations/wazuh/rpm_rules.xml    /var/ossec/etc/rules/
-/var/ossec/bin/wazuh-control restart
-```
+In short: RPM writes a file, a Wazuh agent on the control-plane host
+reads it, and that agent talks to the manager. RPM never speaks to a
+Wazuh manager itself, which is why no manager address appears anywhere
+in this product.
 
-and give the manager somewhere to receive it:
+## Installing and enrolling the agent
+
+Step by step, with the permissions and enrolment questions answered by
+measurement rather than inference: **[WAZUH-ONBOARDING.md](WAZUH-ONBOARDING.md)**.
+
+## When the manager is on another host
+
+Everything above assumes the Wazuh agent reads the feed file beside the
+product. Split them and the feed has to cross a network, which changes
+what you are trusting.
+
+### Not 514, and NOT 1514
+
+Port 514 is privileged: something must run as root to bind it, and on a
+Wazuh manager that something is usually not the manager.
+
+**1514 is wrong too**, for the reason given above: it is the agent
+protocol, authenticated, and this feed does not speak it. An earlier
+draft of this section said to use 1514 and contradicted the paragraph
+two screens up. Pick a port that is not 1514, 1515 or 1516 — Wazuh's
+agent, enrolment and cluster ports — and give it to a syslog remote:
 
 ```xml
 <remote>
   <connection>syslog</connection>
-  <port>514</port>
-  <protocol>udp</protocol>
+  <port>1517</port>
+  <protocol>tcp</protocol>
   <allowed-ips>10.0.0.0/8</allowed-ips>
 </remote>
 ```
 
-The decoder hands the JSON to Wazuh's own decoder, so every field in the
-event becomes a field you can write a rule against — there is no field
-list to keep in step with this product.
+A manager listening on a port outside 1514–1516 is almost always a
+syslog remote somebody configured on purpose. If you find one open
+between your hosts and nothing explains it, that is the likely answer,
+and it is the path that needs no agent and no root on the sending
+side.
 
-The rules that ship rank **an attack that was not blocked above one that
-was**. A refused attack is the system working; an attack in detect mode
-is one nobody stopped, and that is the one worth waking somebody for.
+**TCP, not UDP.** UDP syslog drops silently under load, and the thing it
+drops first is a burst — which is exactly an attack. A feed that loses
+events when events matter most is worse than no feed, because the empty
+dashboard looks like quiet.
 
-| Rule | Level | What |
-|---|---|---|
-| 110002 | 4 | refused attack |
-| 110003 | 8 | attack **not** blocked |
-| 110004 | 10 | critical attack |
-| 110005 | 10 | one address, 20 attacks in a minute |
-| 110006 | 6 | attack aimed at the address, not a configured site |
-| 110021 | 9 | somebody weakened protection |
-| 110022 | 7 | installation settings changed |
+### Publishing the port does not mean what you think
+
+Docker publishes a port by writing DNAT rules that are evaluated
+**before** your firewall's INPUT chain. `ports: ["1514:1514"]` is open to
+the entire internet whatever `ufw status` says, and ufw will report the
+port as closed while it is serving.
+
+Bind it to one address:
+
+```yaml
+ports:
+  - "10.0.0.5:1514:1514"   # the private interface, not 0.0.0.0
+```
+
+### What syslog does not give you
+
+Syslog has no authentication and no encryption. Anyone who can reach
+that port can write events that arrive looking exactly like this
+product's, which means they can fabricate an attack, or — worse — a
+quiet period. `allowed-ips` filters on a source address that is itself
+unauthenticated.
+
+So the link between a split deployment and its manager belongs on a
+private network or a VPN, not on anything routable. If it has to cross
+untrusted ground, put it in a tunnel and point both ends at the tunnel's
+addresses.
+
+Nothing in this product checks that you did. It writes the feed; what
+carries it is yours.
 
 ## What this is not
 

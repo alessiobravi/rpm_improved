@@ -103,6 +103,10 @@ func (a *API) requireAuth(next http.Handler) http.Handler {
 					fmt.Errorf("this token has scopes %v; %q is required here", t.Scopes, need))
 				return
 			}
+			if perr := refusePlatformChange(r.Method, r.URL.Path, false, true); perr != nil {
+				fail(w, http.StatusForbidden, perr)
+				return
+			}
 			ctx := context.WithValue(r.Context(), tokenKey, t)
 			ctx = context.WithValue(ctx, tenantKey, tenant)
 			next.ServeHTTP(w, r.WithContext(ctx))
@@ -147,18 +151,51 @@ func (a *API) requireAuth(next http.Handler) http.Handler {
 		// it explicitly. Nobody else can, whatever they send.
 		tenant := u.TenantID
 		if want := r.Header.Get("X-RPM-Organisation"); want != "" {
-			if !u.PlatformAdmin {
-				fail(w, http.StatusForbidden,
-					errors.New("only a platform owner can act in another organisation"))
-				return
-			}
 			id, err := a.Svc.Store.TenantBySlug(r.Context(), want)
 			if err != nil {
 				fail(w, http.StatusNotFound,
-					fmt.Errorf("there is no organisation called %q", want))
+					fmt.Errorf("there is no tenant called %q", want))
 				return
 			}
+			// A platform owner may act anywhere. Everybody else may act
+			// in a tenant they BELONG to -- which is now a list, not the
+			// single column it used to be, so somebody supporting three
+			// customers is one account with one audit trail rather than
+			// three accounts nothing can connect.
+			if !u.PlatformAdmin {
+				_, member, merr := a.Svc.Store.RolesIn(r.Context(), u.ID, id)
+				if merr != nil {
+					fail(w, http.StatusInternalServerError, merr)
+					return
+				}
+				if !member {
+					// Says the same thing whether the tenant exists and
+					// they are not in it, or they are guessing names.
+					fail(w, http.StatusForbidden,
+						errors.New("you are not a member of that tenant"))
+					return
+				}
+			}
 			tenant = id
+		}
+
+		// What they may do HERE.
+		//
+		// The role is per tenant: an owner of their own can be read-only
+		// in a customer's. Reading the account's roles instead would have
+		// carried the first tenant's authority into every other one --
+		// the whole point of membership, inverted.
+		//
+		// A platform owner keeps the account's roles, because they are
+		// not a member anywhere and are not meant to be.
+		if !u.PlatformAdmin {
+			if roles, member, rerr := a.Svc.Store.RolesIn(r.Context(), u.ID, tenant); rerr == nil && member {
+				u = u.WithRoles(roles)
+			}
+		}
+		if perr := refusePlatformChange(r.Method, r.URL.Path, u.PlatformAdmin, false); perr != nil {
+			fail(w, http.StatusForbidden, perr)
+			return
 		}
 		ctx := context.WithValue(r.Context(), userKey, u)
 		ctx = context.WithValue(ctx, tenantKey, tenant)

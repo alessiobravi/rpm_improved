@@ -2,6 +2,7 @@ package api
 
 import (
 	"errors"
+	"github.com/alessiobravi/rpm_improved/core/internal/auth"
 	"net/http"
 	"strconv"
 	"strings"
@@ -42,8 +43,17 @@ func (a *API) certRoutes(mux *http.ServeMux) {
 // issuanceOn reports whether certificates may be issued, preferring the
 // panel's setting over the environment it started with. Without this the
 // only way to switch issuance on was a file on the host and a restart.
+// The asking organisation's own setting, not the first one's.
+//
+// This read DefaultTenant, which is the oldest organisation on the
+// installation and almost never the one asking. With a second
+// organisation that means one customer's switch governs everybody's:
+// turn issuance off in the first and no other organisation can get a
+// certificate, turn it on and every organisation can, whatever their own
+// setting says. The only symptom is a request that refuses, or one that
+// should have refused and did not.
 func (a *API) issuanceOn(r *http.Request) bool {
-	tid, err := a.Svc.DefaultTenant(r.Context())
+	tid, err := a.tenant(r)
 	if err != nil {
 		return a.Certs != nil
 	}
@@ -55,6 +65,9 @@ func (a *API) issuanceOn(r *http.Request) bool {
 }
 
 func (a *API) requestCert(w http.ResponseWriter, r *http.Request) {
+	if !a.requirePerm(w, r, auth.PermCertWrite) {
+		return
+	}
 	if a.Certs == nil || !a.issuanceOn(r) {
 		fail(w, http.StatusNotImplemented,
 			errors.New("certificate issuance is switched off. Turn it on under "+
@@ -95,6 +108,9 @@ func (a *API) requestCert(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) renewCert(w http.ResponseWriter, r *http.Request) {
+	if !a.requirePerm(w, r, auth.PermCertWrite) {
+		return
+	}
 	if a.Certs == nil {
 		fail(w, http.StatusNotImplemented, errors.New("ACME is not configured"))
 		return
@@ -139,6 +155,9 @@ func (a *API) certAttempts(w http.ResponseWriter, r *http.Request) {
 // signature, so there is nothing else to edit. The name is ours, and
 // it is what every screen shows.
 func (a *API) renameCert(w http.ResponseWriter, r *http.Request) {
+	if !a.requirePerm(w, r, auth.PermCertWrite) {
+		return
+	}
 	tid, _ := a.tenant(r)
 	id, err := pathID(r)
 	if err != nil {
@@ -161,6 +180,9 @@ func (a *API) renameCert(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) replaceCert(w http.ResponseWriter, r *http.Request) {
+	if !a.requirePerm(w, r, auth.PermCertWrite) {
+		return
+	}
 	tid, _ := a.tenant(r)
 	id, err := pathID(r)
 	if err != nil {

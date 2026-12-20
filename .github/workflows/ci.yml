@@ -125,7 +125,18 @@ jobs:
           platforms: linux/amd64
           push: false
           cache-from: type=gha,scope=ci-${{ matrix.image }}
-          cache-to: type=gha,scope=ci-${{ matrix.image }},mode=max
+          # mode=min, not max.
+          #
+          # max caches every layer of every build stage, which on a
+          # multi-stage Go + node image is the whole toolchain, every
+          # run. Two days of iteration put 11.5 GB into a cache GitHub
+          # caps at 10 GB per repository, so it had started evicting
+          # itself -- paying to store a cache it then threw away.
+          #
+          # min caches the final stage only. Rebuilds that change an
+          # early stage are slower; release.yml keeps max, where that
+          # trade is worth it and the runs are rare.
+          cache-to: type=gha,scope=ci-${{ matrix.image }},mode=min
 
   # Static analysis, on the two languages this repository is written in.
   #

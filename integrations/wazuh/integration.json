@@ -1,0 +1,39 @@
+{
+  "name": "integration/rpm-improved/0",
+  "id": "2079be4d-52b2-5bf1-be43-055a261b324d",
+  "metadata": {
+    "title": "rpm-improved",
+    "description": "Attacks and configuration changes from RPM Improved, a reverse proxy manager running open-appsec and CrowdSec.",
+    "author": {
+      "name": "RPM Improved"
+    },
+    "references": [
+      "https://github.com/alessiobravi/rpm_improved/blob/main/integrations/wazuh/README.md"
+    ],
+    "compatibility": "Wazuh 5.0 and later. 4.x is not supported: it has no Sigma engine, and its syslog receiver -- which 5.0 removed -- was the only transport it could have used.",
+    "versions": [
+      "5.0"
+    ]
+  },
+  "category": "security",
+  "decoders": [
+    "decoder/rpm-improved/0"
+  ],
+  "rules": [
+    "rule/rpm-110002/0",
+    "rule/rpm-110003/0",
+    "rule/rpm-110004/0",
+    "rule/rpm-110006/0",
+    "rule/rpm-110020/0",
+    "rule/rpm-110021/0",
+    "rule/rpm-110022/0",
+    "rule/rpm-110023/0",
+    "rule/rpm-110024/0",
+    "rule/rpm-110025/0",
+    "rule/rpm-110026/0",
+    "rule/rpm-110027/0",
+    "rule/rpm-110028/0",
+    "rule/rpm-110029/0",
+    "rule/rpm-110090/0"
+  ]
+}

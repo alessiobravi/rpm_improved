@@ -10,6 +10,12 @@ import (
 func (a *API) settingsRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/v1/settings", a.getSettings)
 	mux.HandleFunc("PUT /api/v1/settings", a.putSettings)
+	// What the collector agent on this host is doing with the feed.
+	//
+	// Separate from the settings themselves because it is not a setting:
+	// it is a measurement, it changes between two reads of the same
+	// screen, and the panel polls it.
+	mux.HandleFunc("GET /api/v1/siem/agent", a.siemAgent)
 }
 
 func (a *API) getSettings(w http.ResponseWriter, r *http.Request) {
@@ -81,4 +87,38 @@ func (a *API) putSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	a.audit(r, tid, "settings.save", "tenant", tid, "")
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// siemAgent reports what the local Wazuh agent is doing with the event
+// file: connected, reading it, how many events, how many dropped.
+//
+// Read-only, and it answers "cannot see" rather than failing when the
+// agent's run directory is not mounted. A panel that cannot tell the
+// difference between "the agent is broken" and "I cannot see the agent"
+// would send somebody to fix the wrong thing.
+func (a *API) siemAgent(w http.ResponseWriter, r *http.Request) {
+	// Readable by anybody who may read the settings screen, which is
+	// anybody signed in to this tenant -- the same gate as getSettings
+	// directly above. It exposes no address and no credential: whether a
+	// local agent is connected, and how many of OUR lines it has read.
+	tid, err := a.tenant(r)
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	st, err := a.Svc.Store.Settings(r.Context(), tid)
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err)
+		return
+	}
+	feed := ""
+	if st.SIEMFile != nil {
+		feed = *st.SIEMFile
+	}
+	status := siem.AgentState(feed)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"agent": status,
+		"stale": status.Stale(),
+		"feed":  feed,
+	})
 }

@@ -1,0 +1,23 @@
+# Keep the build context to source.
+#
+# Without this, COPY ui/ ./ puts the HOST's node_modules over the Linux
+# one the image just installed. esbuild and friends ship a compiled
+# binary per platform, so a macOS tree lands in an Alpine container and
+# the build fails inside npm with an exit code and no clear cause.
+#
+# It also stops the image depending on whatever happens to be in the
+# working tree: the build installs what package.json asks for, every
+# time, rather than inheriting a local install nobody can see.
+**/node_modules
+ui/dist
+core/internal/api/ui/app.js
+core/internal/api/ui/fonts
+core/internal/api/ui/favicon.svg
+
+# Not source.
+.git
+.github
+*.log
+.DS_Store
+.gh_token
+deploy/*.env

@@ -29,10 +29,10 @@ func (s *Service) AttackRateLoop(ctx context.Context) {
 }
 
 func (s *Service) checkAttackRates(ctx context.Context) {
-	tid, err := s.tenantID(ctx)
-	if err != nil {
-		return
-	}
+	s.eachTenant(ctx, "attack rates", s.checkAttackRatesFor)
+}
+
+func (s *Service) checkAttackRatesFor(ctx context.Context, tid int64) {
 	over, err := s.Store.AttackRatesOver(ctx, tid)
 	if err != nil || len(over) == 0 {
 		return

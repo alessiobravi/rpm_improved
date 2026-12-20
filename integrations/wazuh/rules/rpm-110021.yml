@@ -1,12 +1,12 @@
 title: "RPM Improved: protection was weakened"
-id: 2923361e-921a-5e12-8b62-1b9d0f49e2a3
+id: 85289dcf-8f46-5b44-9618-cf706d6e6462
 status: experimental
 description: |
     An administrator reduced inspection: a WAF profile moved to detect-only, or an exception added.
     
     THE ONE TO ROUTE SOMEWHERE VISIBLE. Weakening inspection is what an intruder does first after reaching the admin panel. This is an AUDIT event: a feed carrying attacks only will not contain it.
 references:
-    - https://github.com/alessiobravi/rpm_improved/blob/main/integrations/wazuh5/README.md
+    - https://github.com/alessiobravi/rpm_improved/blob/main/integrations/wazuh/README.md
 author: RPM Improved
 date: 2026-12-16
 logsource:
@@ -15,10 +15,14 @@ detection:
     selection:
         event.dataset: 'rpm-improved.audit'
         event.action:
-            - 'waf.profile.update'
-            - 'exception.create'
-            - 'exception.update'
-            - 'waf.mode.update'
+            - 'exception.save'
+            - 'exception.delete'
+            - 'profile.save'
+            - 'profile.update'
+            - 'profile.delete'
+            - 'preset.set'
+            - 'host.delete'
+            - 'access_list.delete'
     condition: selection
 falsepositives:
     - Routine administration

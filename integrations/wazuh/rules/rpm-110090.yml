@@ -1,12 +1,12 @@
 title: "RPM Improved: forwarding test received"
-id: 17c9fe0c-92ac-534c-9294-494acc04e7e4
+id: 9cf771d6-7763-5222-972b-19f8ad73cf7b
 status: experimental
 description: |
     The test event from the RPM panel.
     
     Proves the pipeline end to end. If this is not queryable, nothing else will be.
 references:
-    - https://github.com/alessiobravi/rpm_improved/blob/main/integrations/wazuh5/README.md
+    - https://github.com/alessiobravi/rpm_improved/blob/main/integrations/wazuh/README.md
 author: RPM Improved
 date: 2026-12-16
 logsource:

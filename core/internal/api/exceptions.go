@@ -78,6 +78,9 @@ func (a *API) saveException(w http.ResponseWriter, r *http.Request, id int64) {
 }
 
 func (a *API) deleteException(w http.ResponseWriter, r *http.Request) {
+	if !a.requirePerm(w, r, auth.PermPolicyWrite) {
+		return
+	}
 	id, err := pathID(r)
 	if err != nil {
 		fail(w, http.StatusBadRequest, err)
@@ -142,6 +145,9 @@ func (a *API) listPresets(w http.ResponseWriter, r *http.Request) {
 // form rewrites every field it knows about, so a whole-array write
 // from here would drop anything that form had not loaded.
 func (a *API) presetSet(w http.ResponseWriter, r *http.Request) {
+	if !a.requirePerm(w, r, auth.PermPolicyWrite) {
+		return
+	}
 	tid, err := a.tenant(r)
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err)
@@ -216,6 +222,9 @@ func (a *API) saveProfile(w http.ResponseWriter, r *http.Request, id int64) {
 }
 
 func (a *API) deleteProfile(w http.ResponseWriter, r *http.Request) {
+	if !a.requirePerm(w, r, auth.PermPolicyWrite) {
+		return
+	}
 	id, err := pathID(r)
 	if err != nil {
 		fail(w, http.StatusBadRequest, err)

@@ -2,6 +2,7 @@ package api
 
 import (
 	"fmt"
+	"github.com/alessiobravi/rpm_improved/core/internal/auth"
 	"io"
 	"net/http"
 	"strings"
@@ -43,6 +44,9 @@ func readNPM(r *http.Request) (*npmimport.Result, error) {
 }
 
 func (a *API) npmPlan(w http.ResponseWriter, r *http.Request) {
+	if !a.requirePerm(w, r, auth.PermHostWrite) {
+		return
+	}
 	res, err := readNPM(r)
 	if err != nil {
 		fail(w, http.StatusBadRequest, err)
@@ -79,6 +83,9 @@ func (a *API) npmPlan(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) npmApply(w http.ResponseWriter, r *http.Request) {
+	if !a.requirePerm(w, r, auth.PermHostWrite) {
+		return
+	}
 	res, err := readNPM(r)
 	if err != nil {
 		fail(w, http.StatusBadRequest, err)

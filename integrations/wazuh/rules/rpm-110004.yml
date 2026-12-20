@@ -1,12 +1,12 @@
 title: "RPM Improved: critical attack"
-id: ea6d209a-45a9-59b9-8b87-24b29e756b95
+id: c870fa12-3310-5ce9-9ece-5161856aa9c7
 status: experimental
 description: |
     An attack the WAF rated critical.
     
     Highest severity the inspection engine assigns. Fires alongside 110002 or 110003, which say whether it was stopped.
 references:
-    - https://github.com/alessiobravi/rpm_improved/blob/main/integrations/wazuh5/README.md
+    - https://github.com/alessiobravi/rpm_improved/blob/main/integrations/wazuh/README.md
 author: RPM Improved
 date: 2026-12-16
 logsource:

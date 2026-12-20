@@ -1,7 +1,7 @@
 # Environment reference
 
 Generated from `core/internal/config/config.go` by
-`scripts/gen-docs.py` on 2026-12-16. Do not edit by hand.
+`scripts/gen-docs.py` on 2026-12-20. Do not edit by hand.
 
 Some of these are now **also settings in the panel**, under Settings:
 the status page, ACME (whether it is on, the account e-mail, the

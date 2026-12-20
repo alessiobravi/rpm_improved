@@ -1,11 +1,14 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/alessiobravi/rpm_improved/core/internal/store"
 )
 
 // TestPatchHostRefusesWhatItCannotChange guards the narrow host PATCH
@@ -59,6 +62,7 @@ func TestPatchHostRefusesWhatItCannotChange(t *testing.T) {
 			a := &API{}
 			r := httptest.NewRequest(http.MethodPatch, "/api/v1/hosts/1", strings.NewReader(c.body))
 			r.SetPathValue("id", "1")
+			r = signedIn(r)
 			w := httptest.NewRecorder()
 
 			// A lenient decoder does not fail here: it runs on into the
@@ -95,6 +99,7 @@ func TestRefusedPatchMakesNoClaimAboutApplying(t *testing.T) {
 	r := httptest.NewRequest(http.MethodPatch, "/api/v1/hosts/1",
 		strings.NewReader(`{"client_max_body_size": 1}`))
 	r.SetPathValue("id", "1")
+	r = signedIn(r)
 	w := httptest.NewRecorder()
 
 	if p := call(a, w, r); p != nil {
@@ -113,4 +118,21 @@ func call(a *API, w http.ResponseWriter, r *http.Request) (p any) {
 	defer func() { p = recover() }()
 	a.patchHost(w, r)
 	return nil
+}
+
+// signedIn gives a request an identity with the permissions this
+// endpoint needs.
+//
+// It did not need one before: patchHost checked nothing, so a request
+// with nobody behind it reached the decoder and these cases asserted on
+// what the decoder said. Then a read-only account was found changing a
+// live site's WAF mode through exactly this endpoint, the gate went in,
+// and every case here started answering 403 -- correctly. An
+// unidentified caller must not be told which fields exist.
+//
+// owner, because the WAF fields now take policy.write as well: the
+// permission a viewer lacked when it turned protection off.
+func signedIn(r *http.Request) *http.Request {
+	u := &store.User{ID: 1, Email: "test@example.invalid", Roles: []string{"owner"}}
+	return r.WithContext(context.WithValue(r.Context(), userKey, u))
 }

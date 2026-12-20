@@ -7,6 +7,304 @@ while it is below 1.0: the interface may still change between minor
 versions, and anything that does will be said here plainly rather than
 left for you to find.
 
+## v0.9.0 — unreleased
+
+Multiple tenants, with people in them, and a platform owner who decides
+what each tenant may use.
+
+### Wazuh, and only Wazuh 5.0
+
+Wazuh 4.x support is removed: its XML decoders and rules reached nothing
+on a current manager, because **5.0 removed the syslog receiver
+outright** and replaced the XML ruleset with Sigma content in the
+indexer. `integrations/wazuh5/` is now `integrations/wazuh/`.
+
+**The syslog transport is removed too.** It is what 4.x used, UDP loses
+events silently — the first thing it drops under load is a burst, which
+is an attack — and the file this product writes is one JSON object per
+line, which Filebeat, Fluent Bit, Vector, Splunk's forwarder and
+rsyslog's `imfile` all read as happily as a Wazuh agent does. The file
+was always the better transport and is now the only one.
+
+**The SIEM screen now shows what the agent is doing**, instead of four
+hundred words explaining what it ought to do: connected or not, whether
+it has found this feed, lines read, lines dropped, last check-in. It
+reads the two state files the agent already writes, through a read-only
+mount, and says plainly when that mount is missing rather than drawing
+"cannot see" as "broken".
+
+**A Sigma rule that could never fire.** `rpm-110021`, "protection was
+weakened" — the highest-value detection in the set — matched
+`waf.profile.update`, `exception.create`, `exception.update` and
+`waf.mode.update`. The product emits **none** of those four. It now
+matches eight real actions, and the build fails if any Sigma rule names
+an action the product does not emit.
+
+The same defect was in the product's own code: `kindOf` switched on
+three action names that are never emitted, so the host timeline coloured
+every protection change as plain `config` and looked correct, because
+`default` is a real answer.
+
+**Rule ids now follow the manager's own convention**, not ours:
+
+    uuid5(NAMESPACE_DNS, "<type>/<name>/<version>")
+
+Verified against two resources a real 5.0 manager assigned from this
+package — `decoder/rpm-improved/0` and `integration/rpm-improved/0` both
+reproduce exactly. This replaced an invention of ours,
+`uuid5(uuid5(URL, repo), "<numeric id>")`, which no manager could derive
+from a resource name. **Every id changed; reload any loaded content.**
+
+**`integration.json` now ships.** The package had none, and a 5.0
+manager cannot install content without one — there is no CLI that writes
+it, so a reviewer had to do it by hand. `metadata.title` must be a slug;
+a sentence is rejected by the manager. A test now requires the manifest
+to list every shipped rule, because a rule present in the repository and
+absent from the manifest is invisible to the manager, which reports
+nothing about it.
+
+**The decoder's parent did not exist.** It named
+`decoder/integrations/0`, which no manager provides — of the 511
+decoders a 5.0 policy ships, 377 use `core-wazuh-message` and none use
+that. It would have loaded as an orphan: enabled, listed, never reached.
+
+**A rule that could not be parsed at all.** `rpm-110029.yml` had
+`event.provider` indented two spaces too deep. The action check reads
+rules with regexes, so it found the actions it expected inside a file no
+YAML parser would accept, and passed it. A parse gate now runs first:
+every shipped decoder and rule is loaded by a real parser before any
+other check reads it.
+
+### One person, several tenants
+
+Somebody who looks after three customers is now one account with a
+membership in each, and **a role per tenant** — owner of their own,
+read-only in a customer's. Before this they needed three accounts, three
+passwords, and nothing tied them together, so "what has Sam done this
+week" had no answer.
+
+At **Tenancy → Users → Tenants**. Giving somebody a tenant they are not
+already in stays with the platform owner; setting a role inside a tenant
+belongs to that tenant's owner.
+
+The user list now follows membership rather than the home column. It
+used to list by `app_user.tenant_id`, so a person given a second tenant
+worked there and never appeared in its list: the owner could not see who
+had access, which is the question the screen exists to answer.
+
+### A Wazuh rule that had never fired
+
+Rule 110021, "somebody weakened protection", matched `exception.create`.
+The action is `exception.save`. Nothing has ever emitted
+`exception.create`, so carving a hole in a WAF produced the catch-all
+level 3 and woke nobody — in every release that shipped the file.
+
+It read correctly. Rules are not compiled, nothing reports a rule that
+never matches, and the only way to find it was to compare the file
+against the code by hand.
+
+Added alongside it: alerts for lifting a block, changing an account,
+changing **platform ownership** (level 12, the highest privilege here),
+changing what a tenant may use, and discarding configuration. The build
+now fails if a rule names an action the product does not emit.
+
+### Fixed
+
+- **A cancel wiped hand-arranged flow diagrams.** `flow_layout` cascades
+  from `proxy_host` and was not restored, the same omission as
+  `waf_policy` and `host_traffic`. A test now requires every table that
+  cascades from a host to be either restored or listed as a deliberate
+  loss with a reason, so the next one fails the build instead of being
+  found by reading.
+- **Progress bars had no track.** `--chip` was used in three places and
+  defined in none; an undefined custom property with no fallback drops
+  the declaration, so the element drew nothing and no error appeared.
+- **The selected menu entry was the same teal as every icon on the
+  screen.** Selection now has a tone of its own, with real contrast
+  against the page, rather than sharing the brand colour.
+- **Row actions are icons.** Three differently sized word-buttons per row
+  made every row a different shape and the dangerous one no louder than
+  the rest.
+- **Docker builds no longer inherit the host's `node_modules`.** There
+  was no `.dockerignore`, so a local install was copied over the Linux
+  one the image had just made, and the build failed inside npm with no
+  clear cause.
+
+### What a tenant is allowed to use
+
+A platform owner now grants each tenant its capabilities — the WAF, the
+shaper, IP reputation, country filtering, caching, access lists, client
+certificates — and the engines it may place sites on. At **Tenancy →
+Tenants → Capabilities and engines**.
+
+A capability is not a permission. A permission says whether a PERSON may
+change something; a capability says whether their TENANT is allowed to
+have it at all. An owner with every permission still cannot switch on a
+shaper their tenant was never sold. Both are checked, in that order.
+
+Engines became platform resources with per-tenant grants, so one engine
+can serve several tenants. That was impossible while ownership and
+permission were the same column. `node.tenant_id` stays as the tenant
+that registered an engine; the grant decides who may use it.
+
+Two rules that were deliberate choices rather than defaults:
+
+- **Everything is granted, then narrowed.** Every tenant that exists
+  keeps what it can do today, and a new one starts with all of it. The
+  other way round reads as a fault rather than as a new tenant: its owner
+  signs in, finds every protection control refused, and cannot tell an
+  empty grant from a broken installation. An upgrade that quietly
+  withdrew a capability would stop a site being inspected with a release
+  note as the only warning.
+- **Withdrawing something a live site uses is refused, and names the
+  sites.** The alternative — withdraw it and let the next apply strip it
+  from the rendered configuration — takes a WAF off a running site as a
+  side effect of a billing change, which nobody watching either screen
+  would connect to the other. The drawer shows what each withdrawal would
+  touch before you try it, so the refusal is rarely how you find out.
+
+Only what a request switches ON counts. A tenant without the cache grant
+can still edit its sites: the panel sends a whole host on every save, so
+gating on which fields are present would refuse every edit and explain
+it by talking about caching to somebody changing a backend.
+
+### Read-only users could turn protection off
+
+A security fix, and the reason this release is 0.9.0 rather than 0.8.8.
+
+Signed in as an account whose role was `viewer`, `PATCH /hosts/1
+{"waf_mode":"inactive"}` answered 200 and the row in `waf_policy` changed
+to inactive. The WAF stopped inspecting that site. `POST /apply` and
+`POST /apply/cancel` answered 200 for the same account.
+
+Authentication and authorization were separate: `/api/v1/` is wrapped in
+a check that establishes WHO is asking, and each handler was left to
+decide whether they MAY. Thirty-one did. The rest were complete, working
+endpoints with no gate -- and a working endpoint is indistinguishable
+from a correct one.
+
+Forty-three handlers now say which permission they take. The WAF fields
+of the narrow host PATCH take `policy.write` as well as `host.write`,
+because deciding what protection MEANS is the distinction this codebase
+already keeps, and the defect is what it was keeping it for. A test
+refuses any future write route that does not say what it needs; it
+counted fifty when it was written.
+
+Shared machinery -- the GeoIP database, the blocklists every proxy
+fetches, the CrowdSec enrolment, backups, updates -- is now refused to
+anyone who is not a platform owner, checked once in the middleware
+rather than in each handler.
+
+**If you drive this with an API token**: tokens could already not change
+protection or who may sign in, by design, and now that rule is actually
+enforced on the routes that do those things. A token scoped `ban` still
+bans, and a token scoped `write` still applies and rolls back.
+
+### Nobody owned a fresh installation
+
+`platform_admin` was granted by a migration to the oldest account, which
+is correct when a version that already has users is upgraded and does
+nothing at all on a fresh install: migrations run before anybody has
+registered, so it matched no rows, and account creation never set it
+afterwards.
+
+Every installation created fresh has therefore had no platform owner --
+unable to create a second organisation, with no error anywhere, the
+button simply refusing. Nobody investigates a refusing button on a
+single-organisation installation, because nobody asks it for a second
+organisation.
+
+The first account on an installation now becomes its platform owner, and
+this release appoints the oldest account wherever none exists. A platform
+owner can now appoint another, and standing down the last one is refused
+rather than warned about.
+
+### Four roles became three
+
+`owner` administers an organisation and the people in it. `operator`
+reads and writes everything in it except people. `viewer` reads.
+`admin` is retired, and existing `admin` accounts become `owner`: an
+admin already held settings, protection and bans, so the only thing
+gained is managing people inside their own organisation, where demoting
+them would take away what they have been using.
+
+`operator` gained `policy.write`, which it deliberately lacked. Two tiers
+were wanted, read-only and read-write, and a read-write user who cannot
+change a WAF mode is not one. The argument for the old split is kept in
+the code beside the role, for whoever wants it back.
+
+Retiring a role took three goes to finish. The engine forgot it at once;
+the role picker went on offering it, and `rpm-core user add` -- the only
+way to make an installation's first account -- went on assigning it. Both
+produced accounts that could sign in and do nothing, and neither logged
+anything, because granting no permission is not an error anywhere in this
+code. A test now walks the whole tree for anything that still writes a
+retired role.
+
+### Organisations and people have screens
+
+There were none. Accounts could only be made with `rpm-core user add` on
+the host, which is fine for the first account and useless for an
+organisation whose administrator is a customer.
+
+- **People** -- who may sign in, and what each may change. Owners add
+  people, change roles, lock accounts out and remove them. Everyone else
+  sees the list and is told plainly who does the changing.
+- **Organisations** -- platform owners only, with the people and site
+  counts of each, and a switch into one. The banner stays up the whole
+  time you are inside somebody else's organisation, because editing a
+  customer's sites on a screen identical to your own is how the wrong
+  site goes offline. Switching reloads the panel: a dashboard from one
+  organisation beside a host list from another is worse than a flicker.
+
+The list of people did not say what any of them may do: `roles` and
+`platform_admin` were never selected, so every account came back with
+roles null. Harmless while the only caller printed what it was handed,
+and misinformation the moment a screen showed it -- every person
+appearing to hold no role, owners included, beside a picker defaulting to
+the weakest one.
+
+A disabled account looked exactly like an active one, for the same
+reason: the field was there and never sent.
+
+### One organisation at a time, everywhere else
+
+- Alerts, health checks and attack-rate checks swept the first
+  organisation only. They now sweep every one.
+- An attack event was attributed to a fixed organisation. It is now
+  attributed by the site it was against, then by the binding the agent
+  that shipped it was given when it enrolled, then by the address that
+  reported it.
+
+  The middle step is there because the first two were not enough and the
+  gap was invisible. Attributing by site name alone refuses everything
+  aimed at the installation's bare IP -- which is most of what the
+  internet sends -- and the address fallback could not help, because a
+  node is registered by hostname and the agent reports by IP, so the two
+  never matched. On a live installation that silently discarded about two
+  and a half genuine attack events a minute: gone from the dashboard, the
+  tallies, and the SIEM feed, with only a line in the log to say so.
+
+  Refusing rather than misfiling is still the rule when nothing answers,
+  because one customer's attack in another's dashboard is worse than a
+  gap. It is simply not the common case, and treating it as one lost
+  real data.
+- The mail relay was a single value for the installation. Each
+  organisation now has its own, falling back to `RPM_SMTP_HOST` so
+  installations configuring mail by environment keep sending.
+- Whether certificates may be issued was read from the FIRST
+  organisation's setting, for every organisation's request. One customer's
+  switch governed everybody's: off there and nobody could get a
+  certificate, on there and everybody could, whatever their own setting
+  said.
+
+### The panel was never typechecked
+
+`npm run build` ran esbuild, which strips types without reading them, so
+the panel's TypeScript had never been checked by a compiler. Two real
+errors were sitting in new code and a bundle was produced regardless.
+`build` now depends on `typecheck`.
+
 ## v0.8.7 — 2026-12-18
 
 - **The narrow host PATCH no longer reports a change it did not make.**

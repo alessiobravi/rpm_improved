@@ -1,0 +1,32 @@
+title: "RPM Improved: a TOKEN changed protection"
+id: f7b90e0f-f2ed-5d35-b729-abb2b36e10b7
+status: experimental
+description: |
+      An API token, rather than a person, changed a host or a protection setting.
+      
+      host.update is too noisy for 110021 on its own: it carries the whole PATCH body including the per-host WAF mode, and a person editing a site is the ordinary business of the day. A token editing one is not. event.provider carries actor_kind, so this needs no enrichment.
+references:
+    - https://github.com/alessiobravi/rpm_improved/blob/main/integrations/wazuh/README.md
+author: RPM Improved
+date: 2026-12-20
+logsource:
+    product: rpm-improved
+detection:
+    selection:
+        event.dataset: 'rpm-improved.audit'
+        event.provider: 'api_key'
+        event.action:
+            - 'host.update'
+            - 'host.create'
+            - 'host.delete'
+            - 'profile.save'
+            - 'profile.update'
+            - 'exception.save'
+            - 'preset.set'
+    condition: selection
+falsepositives:
+    - A deployment pipeline that edits hosts, which should be a known token
+level: high
+tags:
+    - rpm-improved
+    - rpm.legacy_rule_id.110029

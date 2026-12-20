@@ -66,11 +66,10 @@ func (s *Service) checkAll(ctx context.Context) {
 	// for the whole installation, and the only symptom is a thinner
 	// history -- which reads as a quiet period rather than a broken
 	// checker, so nobody goes looking.
-	tid, err := s.tenantID(ctx)
-	if err != nil {
-		s.logf("health: no tenant, so nothing was checked: %v", err)
-		return
-	}
+	s.eachTenant(ctx, "health", s.checkAllFor)
+}
+
+func (s *Service) checkAllFor(ctx context.Context, tid int64) {
 	hosts, err := s.Store.LoadHosts(ctx, tid)
 	if err != nil {
 		s.logf("health: could not load hosts, so nothing was checked: %v", err)

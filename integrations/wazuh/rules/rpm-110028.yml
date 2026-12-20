@@ -1,0 +1,26 @@
+title: "RPM Improved: configuration discarded or reverted"
+id: 3aee7afe-731e-5b13-9f75-55b64e573754
+status: experimental
+description: |
+      A pending configuration was cancelled, or a live one rolled back.
+      
+      Worth its own alert: on releases before 0.8.6 a cancel also destroyed the per-host WAF policies and traffic limits it restored around, and the screen then read 'off', which is a valid setting.
+references:
+    - https://github.com/alessiobravi/rpm_improved/blob/main/integrations/wazuh/README.md
+author: RPM Improved
+date: 2026-12-20
+logsource:
+    product: rpm-improved
+detection:
+    selection:
+        event.dataset: 'rpm-improved.audit'
+        event.action:
+            - 'apply.cancel'
+            - 'apply.rollback'
+    condition: selection
+falsepositives:
+    - Backing out a bad change, which is what it is for
+level: high
+tags:
+    - rpm-improved
+    - rpm.legacy_rule_id.110028

@@ -16,6 +16,9 @@ func (a *API) userRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/v1/users/{id}/disable", a.disableUser)
 	mux.HandleFunc("POST /api/v1/users/{id}/enable", a.enableUser)
 	mux.HandleFunc("GET /api/v1/roles", a.listRoles)
+	// Appointing a platform owner is not a role change: a role lives
+	// inside an organisation and this reaches across all of them.
+	mux.HandleFunc("PUT /api/v1/users/{id}/platform-owner", a.setPlatformOwner)
 }
 
 // requirePerm is the one place a permission is checked. A token has no role,
@@ -64,11 +67,16 @@ func (a *API) listRoles(w http.ResponseWriter, r *http.Request) {
 		Name string `json:"name"`
 		What string `json:"what"`
 	}
-	// Ordered from most to least authority, so the list reads as a ladder
-	// rather than an alphabetical jumble.
-	order := []string{"owner", "admin", "operator", "viewer"}
-	out := make([]role, 0, len(order))
-	for _, n := range order {
+	// Taken from the engine, not written out again here.
+	//
+	// This was a literal list, and it still named "admin" after that role
+	// was retired -- so the role picker went on offering a role that
+	// grants nothing, and assigning it would have looked like a normal
+	// save. auth.Roles is ordered from most to least authority, so the
+	// list still reads as a ladder, and a role added or removed there
+	// cannot leave this behind.
+	out := make([]role, 0, len(auth.Roles))
+	for _, n := range auth.Roles {
 		out = append(out, role{Name: n, What: auth.RoleDescriptions[n]})
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -230,4 +238,46 @@ func validRoles(roles []string) error {
 		}
 	}
 	return nil
+}
+
+// setPlatformOwner appoints or stands down a platform owner.
+//
+// Only a platform owner may do it. An organisation's owner must not:
+// its whole purpose is that it reaches one organisation, and a role it
+// could grant itself out of would make the boundary decorative.
+func (a *API) setPlatformOwner(w http.ResponseWriter, r *http.Request) {
+	me := userOf(r)
+	if me == nil || !me.PlatformAdmin {
+		fail(w, http.StatusForbidden, errors.New(
+			"only a platform owner can appoint another"))
+		return
+	}
+	id, err := pathID(r)
+	if err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	var in struct {
+		PlatformOwner *bool `json:"platform_owner"`
+	}
+	if derr := decode(r, &in); derr != nil {
+		fail(w, http.StatusBadRequest, derr)
+		return
+	}
+	if in.PlatformOwner == nil {
+		fail(w, http.StatusBadRequest, errors.New(
+			"say whether this account is to be a platform owner: platform_owner true or false"))
+		return
+	}
+	if serr := a.Svc.Store.SetPlatformAdmin(r.Context(), id, *in.PlatformOwner); serr != nil {
+		fail(w, status(serr), serr)
+		return
+	}
+	tid, _ := a.tenant(r)
+	what := "stood down"
+	if *in.PlatformOwner {
+		what = "appointed"
+	}
+	a.audit(r, tid, "user.platform_owner", "app_user", id, what)
+	writeJSON(w, http.StatusOK, map[string]any{"id": id, "platform_owner": *in.PlatformOwner})
 }

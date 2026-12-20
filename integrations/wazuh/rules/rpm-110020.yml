@@ -1,12 +1,12 @@
 title: "RPM Improved: administrator action"
-id: 737026d5-86e2-5b10-b9e0-299dbcdb79e3
+id: 2d307a59-fed4-5ace-95ef-8bd9b5099203
 status: experimental
 description: |
     Someone changed something in the proxy.
     
     Context beside an attack. Low volume.
 references:
-    - https://github.com/alessiobravi/rpm_improved/blob/main/integrations/wazuh5/README.md
+    - https://github.com/alessiobravi/rpm_improved/blob/main/integrations/wazuh/README.md
 author: RPM Improved
 date: 2026-12-16
 logsource:

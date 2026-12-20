@@ -51,6 +51,24 @@ var configTables = []struct {
 	// downgrade for one somebody has. anti_bot and schema_validation
 	// have no profile to fall back to at all.
 	{"waf_policy", "proxy_host_id IN (SELECT id FROM proxy_host WHERE tenant_id = $1)", nil},
+
+	// Per-host traffic limits, and the same omission as waf_policy
+	// directly above: PRIMARY KEY proxy_host_id, ON DELETE CASCADE, and
+	// not in this list -- so a cancel deleted proxy_host, took every
+	// host_traffic row with it, restored the hosts and left the limits
+	// gone. Unlike waf_policy there is no profile to fall back to:
+	// max_connections, connections_per_ip, rate_kbps and the request
+	// limits simply stop existing, and every one of them reads 0, which
+	// the schema defines as "no limit". A cancel therefore removed the
+	// connection and rate limits from every host at once, and the only
+	// visible sign was a screen showing them switched off.
+	{"host_traffic", "proxy_host_id IN (SELECT id FROM proxy_host WHERE tenant_id = $1)", nil},
+
+	// Where somebody dragged the boxes on the flow screen. Keyed by host
+	// exactly like placement, which is restored, and arranged by hand --
+	// so a cancel that wiped it would be throwing away work somebody did,
+	// not a derived value the product can recompute.
+	{"flow_layout", "proxy_host_id IN (SELECT id FROM proxy_host WHERE tenant_id = $1)", nil},
 	{"waf_exception", "tenant_id = $1", nil},
 	{"redirection_host", "tenant_id = $1", nil},
 	{"stream_host", "tenant_id = $1", nil},

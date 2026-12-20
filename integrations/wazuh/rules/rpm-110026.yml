@@ -1,0 +1,25 @@
+title: "RPM Improved: PLATFORM OWNERSHIP changed"
+id: b1bbad98-4dcf-5c6c-8c00-c6b53e047cbd
+status: experimental
+description: |
+      Somebody was granted or stripped of platform ownership.
+      
+      THE HIGHEST PRIVILEGE IN THIS PRODUCT. A platform owner reaches every tenant on the installation and the machinery they share. There is no legitimate high-frequency reason for this to happen.
+references:
+    - https://github.com/alessiobravi/rpm_improved/blob/main/integrations/wazuh/README.md
+author: RPM Improved
+date: 2026-12-20
+logsource:
+    product: rpm-improved
+detection:
+    selection:
+        event.dataset: 'rpm-improved.audit'
+        event.action:
+            - 'user.platform_owner'
+    condition: selection
+falsepositives:
+    - Initial installation, when the first owner is designated
+level: critical
+tags:
+    - rpm-improved
+    - rpm.legacy_rule_id.110026

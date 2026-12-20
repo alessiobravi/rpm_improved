@@ -62,7 +62,22 @@ func kindOf(action string) string {
 		return "certificate"
 	case "host.create", "host.delete":
 		return "lifecycle"
-	case "profile.attach", "host.protection", "exception.create", "exception.delete":
+	// profile.attach, host.protection and exception.create were here and
+	// none of the three has ever been emitted: the timeline coloured
+	// protection changes as plain "config" and looked like it worked,
+	// because the default is a real answer rather than an error.
+	//
+	// The same defect as the Wazuh rule that matched exception.create,
+	// in a different file, for a different reader. A name that looks
+	// like a contract and is only a literal.
+	// host.attack_rate belonged here by its name and not by its nature:
+	// it is a NOTIFICATION kind, not an audit action, so it never
+	// reaches this switch. Adding it while fixing three other invented
+	// names was the same mistake one line further on; the vocabulary
+	// test caught it.
+	case "exception.save", "exception.delete",
+		"profile.save", "profile.update", "profile.delete",
+		"preset.set":
 		return "protection"
 	default:
 		return "config"

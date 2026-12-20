@@ -32,10 +32,10 @@ func (s *Service) AlertLoop(ctx context.Context, every time.Duration) {
 }
 
 func (s *Service) runAlerts(ctx context.Context) {
-	tid, err := s.tenantID(ctx)
-	if err != nil {
-		return
-	}
+	s.eachTenant(ctx, "alerts", s.runAlertsFor)
+}
+
+func (s *Service) runAlertsFor(ctx context.Context, tid int64) {
 	// Lapse unanswered unblock requests on the same timer. It is a
 	// sweep, not an alert, but it belongs to the same "things that go
 	// stale" job and needs no loop of its own.
@@ -144,11 +144,20 @@ func (s *Service) raise(ctx context.Context, tenant int64, targets []notify.Targ
 		s.logf("alert with no delivery target configured: %s — %s", e.Title, e.Detail)
 		return
 	}
+	// The relay belongs to the organisation this alert is about, not to
+	// the installation. A failure to read it is not fatal here: a webhook
+	// or Telegram target needs no relay, and refusing to deliver those
+	// because mail is misconfigured would lose the alert twice over.
+	relay, rerr := s.RelayFor(ctx, tenant)
+	if rerr != nil {
+		s.logf("could not read the mail relay for organisation %d, so email targets "+
+			"will report it: %v", tenant, rerr)
+	}
 	for _, t := range targets {
 		if !t.Wants(e.Kind) {
 			continue
 		}
-		if err := notify.Send(ctx, t, e); err != nil {
+		if err := notify.Send(ctx, relay, t, e); err != nil {
 			s.logf("alert to %s failed: %v", t.Name, err)
 			_ = s.Store.RecordNotifyResult(ctx, t.ID, err)
 			continue
@@ -157,30 +166,39 @@ func (s *Service) raise(ctx context.Context, tenant int64, targets []notify.Targ
 	}
 }
 
-// LoadRelay reads the mail relay out of the database into the sender.
+// RelayFor reads one organisation's mail relay.
 //
 // It was environment-only, which made changing it a redeploy. Reading
 // it here means a saved change applies to the next alert without a
 // restart.
-func (s *Service) LoadRelay(ctx context.Context) error {
-	tid, err := s.tenantID(ctx)
-	if err != nil {
-		return err
-	}
+//
+// It used to load into a package variable, on the stated grounds that an
+// installation has one relay. It returns the value now: with an
+// organisation per customer, a global would send every alert through
+// whichever relay was saved last.
+func (s *Service) RelayFor(ctx context.Context, tid int64) (notify.SMTP, error) {
 	cfg, err := s.Store.SMTPGet(ctx, tid)
 	if err != nil {
-		return err
+		return notify.SMTP{}, err
 	}
 	pw, err := s.Store.SMTPPassword(ctx, tid)
 	if err != nil {
-		return err
+		return notify.SMTP{}, err
 	}
-	notify.Relay = notify.SMTP{
+	own := notify.SMTP{
 		Host: cfg.Host, Port: cfg.Port, Username: cfg.Username, Password: pw,
 		From: cfg.From, HELO: cfg.HELO,
 		StartTLS:           cfg.Security == "starttls",
 		Implicit:           cfg.Security == "implicit",
 		InsecureSkipVerify: cfg.SkipVerify,
 	}
-	return nil
+	// An organisation with no relay of its own falls back to the
+	// installation's, which is how every single-organisation
+	// installation has always worked: RPM_SMTP_HOST set once, no row in
+	// the database. Without this, saving any other alert setting would
+	// have silently stopped mail that had been working for months.
+	if !own.Configured() {
+		return s.EnvRelay, nil
+	}
+	return own, nil
 }

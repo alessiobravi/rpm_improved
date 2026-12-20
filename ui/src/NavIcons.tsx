@@ -34,6 +34,11 @@ const P: Record<string, JSX.Element> = {
   uptime: <><circle cx="8" cy="8" r="6" /><path d="M8 4.6V8l2.4 1.6" /></>,
   revisions: <><path d="M2.6 4.4h10.8" /><path d="M2.6 8h10.8" /><path d="M2.6 11.6h7" /></>,
   audit: <><path d="M3.6 2.4h6l3 3v8.2h-9z" /><path d="M9.4 2.4v3.2h3" /><path d="M5.6 9h4.8" /><path d="M5.6 11.4h3.2" /></>,
+  // Two figures: the second half-drawn, because a tenant's users are a
+  // set that grows.
+  users: <><circle cx="6.1" cy="5.4" r="2.5" /><path d="M1.9 13.4c0-2.4 1.9-4 4.2-4s4.2 1.6 4.2 4" /><path d="M11 3.3a2.3 2.3 0 0 1 0 4.4" /><path d="M12.2 9.8c1.2.5 1.9 1.8 1.9 3.6" /></>,
+  // Separate buildings on one plot: distinct, side by side, not nested.
+  tenants: <><path d="M2.2 13.6V6.1l3.6-2.5 3.6 2.5v7.5" /><path d="M9.4 13.6V8.2l2.2-1.5 2.2 1.5v5.4" /><path d="M4.6 13.6v-2.5h2.4v2.5" /><path d="M11 13.6v-1.8h1.2v1.8" /></>,
   about: <><circle cx="8" cy="8" r="6" /><path d="M8 7.3v4" /><path d="M8 4.9v.1" /></>,
 };
 

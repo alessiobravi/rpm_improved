@@ -13,6 +13,8 @@ import { NavIcon } from "./NavIcons";
 import { NewHost } from "./NewHost";
 import { Statistics } from "./Stats";
 import { AccountScreen } from "./Profile";
+import { Users } from "./Users";
+import { Tenants } from "./Tenants";
 import { NewActionProvider, NewBar } from "./NewAction";
 import { DirtyProvider, useDirty } from "./Dirty";
 import { AskProvider } from "./Ask";
@@ -42,9 +44,10 @@ import { onNotice, onConnection } from "./live";
 import { CrowdSec, ManualBans } from "./CrowdSec";
 import { Redirects, Streams } from "./Routing";
 import {
-  get, patch, del, Unauthorized, whenSignedOut,
+  get, patch, del, Unauthorized, whenSignedOut, actOrg, actingOrg,
   type Host, type Cert, type AccessList, type Node, type Revision, type Profile, type Audit, type Dash,
-  type Capacity, type Protection, type HostHealth,
+  type Capacity, type Protection, type HostHealth, type Me,
+  whoAmI,
 } from "./api";
 
 type ApplyNode = { node: string; stage: string; ok: boolean; output: string; rolled_back_to?: number; duration_ms: number };
@@ -70,6 +73,9 @@ const NAV = [
     { id: "lists", label: "Blocklists" },
     { id: "geoip", label: "GeoIP" },
     { id: "unblock", label: "Unblock requests" }] },
+  { group: "Tenancy", tone: "te", items: [
+    { id: "users", label: "Users" },
+    { id: "tenants", label: "Tenants", platform: true }] },
   { group: "Infrastructure", tone: "in", items: [
     { id: "alerts", label: "Alerts" },
     { id: "backups", label: "Backups" },
@@ -88,6 +94,9 @@ const NAV = [
  *  and then in the way — and the same preference hides the inline
  *  hints inside the drawers, which have the same problem. */
 const INTRO: Record<string, string> = {
+  about: "What this installation is running, where it came from, and what it is made of — versions, licences and the health of the pieces underneath.",
+  users: "Who can sign in to this tenant, and what each of them may change. An owner administers the tenant and its users; read-write covers day-to-day configuration; read-only sees everything and changes nothing.",
+  tenants: "Every tenant on this installation, each with its own sites, certificates, protection, alerts and users. What they share is the machinery underneath, and only a platform owner changes that.",
   dashboard: "What is wrong across the fleet right now, and nothing else. If this screen is quiet, nothing needs you.",
   statistics: "Numbers that cut across sites: which backend is slowest and how many sites it would take with it, which certificate is oldest, whether the cache is earning its memory, and what the proxies themselves are costing.",
   hosts: "Every site this fleet serves. A row says whether it is protected, whether its backend answers, whether its name resolves here, and whether its certificate is near expiry. Open one for the detail.",
@@ -111,7 +120,6 @@ const INTRO: Record<string, string> = {
   geoip: "The database that turns an address into a country. Country rules refuse to apply without one, and the attack map cannot place anything.",
   live: "Attacks as they arrive, and where in the world they come from. The feed is pushed as each one is recorded, not polled, so it scrolls the way a log does.",
   settings: "Fleet-wide settings: the allowlist, trusted proxies, mail, GeoIP and where the proxies are.",
-  users: "People and their roles. Only an owner can change these.",
   unblock: "Requests from people who believe they were banned in error. Granting one lifts the ban.",
   notifications: "Where alerts go: webhooks with HMAC signing, or email over SMTP.",
 };
@@ -131,6 +139,8 @@ function screenOrDashboard(raw: string): string {
 }
 
 const TITLES: Record<string, [string, string]> = {
+  users: ["Who may sign in to this tenant", "Users"],
+  tenants: ["Separate customers on one installation", "Tenants"],
   statistics: ["Numbers across the fleet", "Statistics"],
   alerts: ["Who hears about it", "Alerts"],
   lists: ["Addresses refused at the door", "Blocklists"],
@@ -344,6 +354,7 @@ function Shell({ onSignedOut }: { onSignedOut: () => void }) {
   const { guard: guardNav } = useDirty();
   guardRef.current = guardNav as any;
   const [open, setOpen] = useState(false);
+  const [me, setMe] = useState<Me | null>(null);
   const [dash, setDash] = useState<Dash | null>(null);
   const [hosts, setHosts] = useState<Host[] | null>(null);
   const [certs, setCerts] = useState<Cert[] | null>(null);
@@ -465,6 +476,20 @@ function Shell({ onSignedOut }: { onSignedOut: () => void }) {
       refreshRef.current?.();
     }
   }), []);
+
+  // Who is signed in. Fetched once and kept out of refresh(): it does
+  // not change while the panel is open, and a failure here must not
+  // make the dashboard look broken.
+  useEffect(() => {
+    whoAmI().then(setMe).catch(() => {
+      if (actingOrg()) {
+        actOrg("");
+        whoAmI().then(setMe).catch(() => setMe(null));
+        return;
+      }
+      setMe(null);
+    });
+  }, []);
 
   const refresh = useCallback(async () => {
     try {
@@ -599,6 +624,7 @@ function Shell({ onSignedOut }: { onSignedOut: () => void }) {
 
   const signOut = async () => {
     try { await (await import("./api")).post("/auth/logout", {}); } catch { /* already gone */ }
+    actOrg("");
     onSignedOut();
   };
 
@@ -617,10 +643,11 @@ function Shell({ onSignedOut }: { onSignedOut: () => void }) {
       <nav className={`nav${open ? " open" : ""}`}>
         <div className="brand"><Lockup size={30} /></div>
         <div className="scroll">
-          {NAV.map((g) => (
+          {NAV.filter((g) =>
+            g.items.some((it) => !(it as any).platform || me?.platform_admin)).map((g) => (
             <div key={g.group} className={`g-${g.tone}`}>
               <div className="grp">{g.group}</div>
-              {g.items.map((it) => (
+              {g.items.filter((it) => !(it as any).platform || me?.platform_admin).map((it) => (
                 <a key={it.id} href={`#${it.id}`} className={route === it.id ? "on" : ""}>
                   <NavIcon name={it.id} />{it.label}
                   {it.id === "hosts" && unprotected > 0 && (
@@ -747,6 +774,13 @@ function Shell({ onSignedOut }: { onSignedOut: () => void }) {
           {route === "fleet" && (<><Fleet nodes={nodes} capacity={capacity} onChanged={() => { refresh(); setPlanTick((t) => t + 1); }} /><EventSources nodes={nodes} /></>)}
           {route === "revisions" && <Revisions />}
           {route === "audit" && <AuditLog />}
+          {route === "users" && <Users me={me} />}
+          {/* Switching organisation changes what every other screen is
+              about, so the whole panel reloads. A dashboard from one
+              organisation beside a host list from another is how the
+              wrong site gets taken offline. */}
+          {route === "tenants" && (
+            <Tenants me={me} onSwitch={() => window.location.reload()} />)}
           {route === "settings" && <SettingsScreen onChanged={() => { refresh(); setPlanTick((t) => t + 1); }} />}
           {route === "crowdsec" && (
             <CSLists lead={<><CrowdSec /><ManualBans /></>} />)}

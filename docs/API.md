@@ -453,22 +453,51 @@ worse than no alert.
 
 | Method | Path | |
 |---|---|---|
-| `GET` | `/roles` | The four roles, each described |
+| `GET` | `/roles` | The three roles, each described |
 | `GET` `POST` | `/users` | |
 | `PUT` | `/users/{id}/roles` | |
 | `POST` | `/users/{id}/disable` | |
 | `POST` | `/users/{id}/enable` | |
+| `PUT` | `/users/{id}/platform-owner` | Platform owners only |
 
-`owner` · `admin` · `operator` · `viewer`. The split that matters is
-operator against admin: applying a configuration and deciding what
-protection *means* are different jobs.
+`owner` · `operator` · `viewer`. An owner runs the tenant, including its
+people; an operator changes and applies configuration and manages
+protection, bans and settings, but not accounts; a viewer reads.
 
-The last owner cannot be demoted or disabled, and nobody can disable their
-own account.
+`admin` was retired in favour of `owner`. Existing accounts migrate on
+upgrade and nothing offers the old name — the role list used to be a
+literal in the handler and went on offering `admin` for a release after
+it stopped granting anything.
+
+The last owner cannot be demoted or disabled, nobody can disable their
+own account, and the last platform owner cannot stand down: an
+installation with none could not be administered.
+
+**The platform-owner flag is not a role.** It is held by a person, and
+it is what separates running the installation from running one customer.
+The first account ever created gets it; there is no other way to obtain
+it on a fresh installation.
+
+### What a tenant may use
+
+| Method | Path | |
+|---|---|---|
+| `GET` | `/capabilities` | What this installation can do |
+| `GET` | `/entitlements` | What my tenant may use |
+| `GET` `PUT` | `/tenants/{id}/capabilities` | Platform owners only |
+| `GET` `PUT` | `/tenants/{id}/engines` | Platform owners only |
+
+A capability is not a permission: it says whether the *tenant* is
+allowed to have something at all. Withdrawing one a live site uses is
+refused with `409` and names the sites. See [TENANCY.md](TENANCY.md).
 
 **An API token is weaker than any person.** `write` scope creates hosts and
 applies; exceptions, profiles, settings and users are refused outright,
-because those change what protection means or who can log in.
+because those change what protection means or who can log in. Anything
+shared by every tenant on the installation — the GeoIP database, the
+blocklists, the CrowdSec enrolment, backups, updates, and what a tenant
+may use — is refused to a token whatever its scope, because no token
+belongs to the installation rather than to a tenant.
 
 ---
 

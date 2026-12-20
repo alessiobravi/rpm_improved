@@ -71,6 +71,31 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
 
 class Transient extends Error {}
 
+/** The organisation a platform owner is currently looking at.
+ *
+ *  Sent on every request as X-RPM-Organisation. The server refuses the
+ *  header from anyone who is not a platform owner, so this is a
+ *  convenience for the interface and never the thing that enforces the
+ *  boundary: the signed-in account's own organisation is what the
+ *  server falls back to.
+ *
+ *  Kept in sessionStorage rather than memory, so a reload cannot drop
+ *  you back into your own organisation while the screen still shows
+ *  another one's name.
+ */
+const ORG_KEY = "rpm.organisation";
+
+export function actingOrg(): string {
+  try { return sessionStorage.getItem(ORG_KEY) || ""; } catch { return ""; }
+}
+
+export function actOrg(slug: string) {
+  try {
+    if (slug) sessionStorage.setItem(ORG_KEY, slug);
+    else sessionStorage.removeItem(ORG_KEY);
+  } catch { /* private mode: the header simply is not sent */ }
+}
+
 async function once<T>(path: string, init: RequestInit | undefined, mutating: boolean): Promise<T> {
   let r: Response;
   try {
@@ -88,6 +113,7 @@ async function once<T>(path: string, init: RequestInit | undefined, mutating: bo
     headers: {
       "Content-Type": "application/json",
       ...(mutating ? { "X-RPM-CSRF": "1" } : {}),
+      ...(actingOrg() ? { "X-RPM-Organisation": actingOrg() } : {}),
       ...(init?.headers || {}),
     },
     });
@@ -98,6 +124,11 @@ async function once<T>(path: string, init: RequestInit | undefined, mutating: bo
   if (r.status === 401) {
     // Once per expiry, not once per request: a screen that refreshes
     // six things at a time would otherwise fire six redirects.
+    // Whoever signs in next is not the person who chose that
+    // organisation. The header is refused to anybody who is not a
+    // platform owner, so leaving it behind would meet the next user with
+    // a panel where every single request is forbidden.
+    actOrg("");
     if (!firing && onUnauthorized) {
       firing = true;
       try { onUnauthorized(); } finally { setTimeout(() => { firing = false; }, 2000); }
@@ -429,4 +460,102 @@ export type Flow = {
 export type ClientCA = {
   id: number; name: string; subject: string; not_after: string;
   fingerprint: string; host_count?: number;
+};
+
+/** Who is signed in, and what they may do. */
+export type Me = {
+  id: number;
+  name: string;
+  email: string;
+  roles: string[];
+  platform_admin?: boolean;
+  must_change_password?: boolean;
+};
+
+/** The envelope /auth/STATE returns, for a browser that may not be
+ *  signed in: whether the installation needs bootstrapping, whether
+ *  this session has cleared its second factor, and the person nested
+ *  under `user` once it has.
+ *
+ *  Not to be confused with /auth/ME, which returns the person FLAT and
+ *  is what the screen wants. Two endpoints, two shapes, one letter
+ *  apart in the handler names -- authState and authMe.
+ *
+ *  Recorded because reading authState and assuming it served /auth/me
+ *  produced a "fix" that made whoAmI return null for everybody, which
+ *  is precisely the bug it was meant to repair. The lesson is the house
+ *  one: check the route table, not the handler that looks right. */
+export type AuthState = {
+  needs_bootstrap: boolean;
+  authenticated: boolean;
+  mfa_pending: boolean;
+  totp_enrolled?: boolean;
+  passkey_offered?: boolean;
+  passkey_secure?: boolean;
+  passkey_enrolled?: boolean;
+  user?: Me;
+};
+
+/** The signed-in person. One accessor, so the shape is stated once. */
+export async function whoAmI(): Promise<Me | null> {
+  return await get<Me>("/auth/me");
+}
+
+export type Organisation = {
+  id: number;
+  name: string;
+  slug: string;
+  users: number;
+  hosts: number;
+};
+
+export type Person = {
+  id: number;
+  name: string;
+  email: string;
+  roles: string[];
+  disabled?: boolean;
+  platform_admin?: boolean;
+  totp_enrolled?: boolean;
+  passkey_count?: number;
+  last_login_at?: string | null;
+
+  /** How many tenants they belong to, as this listing counted it. */
+  tenant_count?: number;
+  home_here?: boolean;};
+
+export type RoleInfo = { name: string; what: string };
+
+/** What this installation can do, as things a tenant may be granted.
+ *
+ *  Not to be confused with Node.capabilities, which is what an agent's
+ *  software supports -- a fact about the engine, not a decision about a
+ *  customer. The two words mean different things and both are right;
+ *  this one is the grant. */
+export type Capability = {
+  key: string;
+  name: string;
+  what: string;
+  needs?: string;
+};
+
+/** What one tenant is allowed to use, and what it would lose. */
+export type Grants = {
+  granted: string[];
+  /** Capability key -> the sites using it. Present only where non-empty,
+   *  so a platform owner can see what a withdrawal would touch before
+   *  attempting it rather than being refused afterwards. */
+  in_use: Record<string, string[]>;
+};
+
+/** One person's place in one tenant. The role lives here rather than on
+ *  the account, because it varies: somebody can administer their own
+ *  tenant and be read-only in a customer's. */
+export type Membership = {
+  tenant_id: number;
+  tenant_name?: string;
+  tenant_slug?: string;
+  roles: string[];
+  /** The tenant they land in when they sign in. */
+  home?: boolean;
 };

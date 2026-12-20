@@ -37,16 +37,12 @@ type SMTP struct {
 
 func (s SMTP) Configured() bool { return s.Host != "" && s.From != "" }
 
-// Relay is set once at startup. A package variable rather than plumbing
-// it through every call: there is exactly one relay per installation, and
-// threading it through the alert loop bought nothing.
-var Relay SMTP
-
-func sendEmail(ctx context.Context, t Target, e Event) error {
-	if !Relay.Configured() {
+func sendEmail(ctx context.Context, relay SMTP, t Target, e Event) error {
+	if !relay.Configured() {
 		return errors.New(
-			"no mail relay is configured, so this alert was NOT sent. Set RPM_SMTP_HOST " +
-				"and RPM_SMTP_FROM, or use a webhook")
+			"this organisation has no mail relay, so the alert was NOT sent. Set one " +
+				"under Alerts, or set RPM_SMTP_HOST and RPM_SMTP_FROM for the " +
+				"installation, or use a webhook")
 	}
 	to := strings.TrimSpace(t.Target)
 	if to == "" {
@@ -67,27 +63,27 @@ func sendEmail(ctx context.Context, t Target, e Event) error {
 	// Encoded, because a subject with an accented character arrives as
 	// mojibake otherwise and the first thing anyone does is distrust the
 	// whole alert.
-	msg := buildMessage(Relay.From, to, mime.QEncoding.Encode("utf-8", subject), e)
+	msg := buildMessage(relay.From, to, mime.QEncoding.Encode("utf-8", subject), e)
 
-	port := Relay.Port
+	port := relay.Port
 	if port == 0 {
-		if Relay.Implicit {
+		if relay.Implicit {
 			port = 465
 		} else {
 			port = 587
 		}
 	}
-	addr := net.JoinHostPort(Relay.Host, fmt.Sprint(port))
+	addr := net.JoinHostPort(relay.Host, fmt.Sprint(port))
 
 	d := &net.Dialer{Timeout: 15 * time.Second}
 	var conn net.Conn
 	var err error
 	tlsCfg := &tls.Config{
-		ServerName:         Relay.Host,
-		InsecureSkipVerify: Relay.InsecureSkipVerify,
+		ServerName:         relay.Host,
+		InsecureSkipVerify: relay.InsecureSkipVerify,
 		MinVersion:         tls.VersionTLS12,
 	}
-	if Relay.Implicit {
+	if relay.Implicit {
 		conn, err = tls.DialWithDialer(d, "tcp", addr, tlsCfg)
 	} else {
 		conn, err = d.DialContext(ctx, "tcp", addr)
@@ -105,13 +101,13 @@ func sendEmail(ctx context.Context, t Target, e Event) error {
 		_ = conn.SetDeadline(time.Now().Add(30 * time.Second))
 	}
 
-	c, err := smtp.NewClient(conn, Relay.Host)
+	c, err := smtp.NewClient(conn, relay.Host)
 	if err != nil {
 		return fmt.Errorf("the relay did not greet us: %w", err)
 	}
 	defer c.Close()
 
-	helo := Relay.HELO
+	helo := relay.HELO
 	if helo == "" {
 		helo = "localhost"
 	}
@@ -119,7 +115,7 @@ func sendEmail(ctx context.Context, t Target, e Event) error {
 		return fmt.Errorf("the relay rejected our HELO %q: %w", helo, err)
 	}
 
-	if !Relay.Implicit && Relay.StartTLS {
+	if !relay.Implicit && relay.StartTLS {
 		if ok, _ := c.Extension("STARTTLS"); !ok {
 			return errors.New(
 				"STARTTLS was asked for and the relay does not offer it. The password and " +
@@ -130,7 +126,7 @@ func sendEmail(ctx context.Context, t Target, e Event) error {
 		}
 	}
 
-	if Relay.Username != "" {
+	if relay.Username != "" {
 		// Refuse to send credentials over a connection that is not
 		// encrypted. A relay that wants a password in the clear is a
 		// relay that will leak it.
@@ -139,14 +135,14 @@ func sendEmail(ctx context.Context, t Target, e Event) error {
 				"a username is set but the connection is not encrypted; the password would " +
 					"cross the network in the clear. Enable STARTTLS or use port 465")
 		}
-		auth := smtp.PlainAuth("", Relay.Username, Relay.Password, Relay.Host)
+		auth := smtp.PlainAuth("", relay.Username, relay.Password, relay.Host)
 		if err := c.Auth(auth); err != nil {
 			return fmt.Errorf("the relay refused these credentials: %w", err)
 		}
 	}
 
-	if err := c.Mail(Relay.From); err != nil {
-		return fmt.Errorf("the relay refused the sender %q: %w", Relay.From, err)
+	if err := c.Mail(relay.From); err != nil {
+		return fmt.Errorf("the relay refused the sender %q: %w", relay.From, err)
 	}
 	if err := c.Rcpt(to); err != nil {
 		return fmt.Errorf("the relay refused the recipient %q: %w", to, err)

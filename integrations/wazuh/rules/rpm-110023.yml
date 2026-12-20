@@ -1,12 +1,12 @@
 title: "RPM Improved: a new configuration was applied"
-id: a1c9cb8a-5ae2-5622-9d95-1966b8f04beb
+id: 365b4a62-86ce-537c-8bc9-0efed7f6fb41
 status: experimental
 description: |
     A configuration was pushed to the proxies.
     
     Every change reaches the proxies through an apply. A useful time marker.
 references:
-    - https://github.com/alessiobravi/rpm_improved/blob/main/integrations/wazuh5/README.md
+    - https://github.com/alessiobravi/rpm_improved/blob/main/integrations/wazuh/README.md
 author: RPM Improved
 date: 2026-12-16
 logsource:

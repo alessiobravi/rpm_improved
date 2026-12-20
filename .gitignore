@@ -22,6 +22,9 @@ secrets/
 build_out/
 node_modules/
 ui/dist/
+# Copied out of @fontsource by tools/fonts.mjs on every build, so the
+# repository copy could only ever drift from the packages it came from.
+ui/public/fonts/
 *.so
 
 # local state
