@@ -204,9 +204,21 @@ normalize:
       # may leave event.reason holding only object_type. The cast is
       # correct either way and costs nothing, which is the whole argument
       # for it: the shipped decoders cast 126 times for this reason.
+      #
+      # The cast is staged on its own line, not nested. concat() takes a
+      # $reference or a 'single-quoted' literal in each position and
+      # accepts no function call: of 152 uses across the 512 shipped
+      # decoders, none nests one. Nesting it is a PARSE error, so the
+      # engine rejects the whole decoder and keeps running the previous
+      # version -- which is worse than the dropped field it was fixing,
+      # because every later deploy is then a silent no-op.
+      #
+      # Literals single-quoted for the same reason: that is the form the
+      # shipped set uses throughout.
+      - _rpm.object_id_s: to_string($_rpm.object_id)
       - event.reason: $_rpm.object_type
-      - event.reason: concat($event.reason, " ", to_string($_rpm.object_id))
-      - event.reason: concat($event.reason, " ", $_rpm.detail)
+      - event.reason: concat($event.reason, ' ', $_rpm.object_id_s)
+      - event.reason: concat($event.reason, ' ', $_rpm.detail)
 
   # ---------------------------------------------------------------
   # Our own health probe.

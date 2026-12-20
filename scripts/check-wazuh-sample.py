@@ -184,6 +184,38 @@ def main() -> int:
     if uncast:
         return 1
 
+    # concat() takes no function call, and its literals are single-quoted.
+    #
+    # Nesting to_string() inside concat() is a PARSE error: the engine
+    # rejects the whole decoder and goes on running the previous version,
+    # so the deploy reports success and changes nothing. That is worse
+    # than the dropped field it was written to fix -- a dropped field
+    # loses one value, a rejected decoder loses every subsequent change
+    # and says so only in the manager's own log.
+    #
+    # Of 152 uses across the 512 shipped decoders, none nests a call and
+    # all literals are single-quoted. Stage the cast on its own line.
+    for m in re.finditer(r"-\s+[a-z_.]+:\s*(concat\(.*)$", decoder_text, re.M):
+        expr = m.group(1)
+        if re.search(r"\b[a-z_]+\(", expr[len("concat("):]):
+            print(
+                f"{DECODER.name}: concat() has a function call nested in it: "
+                f"{expr.strip()!r}. This is a PARSE error -- the engine "
+                f"rejects the decoder and keeps the previous version, so "
+                f"every later deploy silently changes nothing. Stage the "
+                f"call on its own line and concat the reference.",
+                file=sys.stderr,
+            )
+            return 1
+        if '"' in expr:
+            print(
+                f"{DECODER.name}: concat() uses a double-quoted literal: "
+                f"{expr.strip()!r}. The shipped decoders single-quote "
+                f"literals throughout.",
+                file=sys.stderr,
+            )
+            return 1
+
     total = sum(len(v) for v in seen.values())
     fields = ", ".join(f"{f} ({len(v)})" for f, v in sorted(seen.items()))
     print(f"every sampled value has a decoder branch: {total} across {fields}")
