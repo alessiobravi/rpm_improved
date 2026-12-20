@@ -216,6 +216,28 @@ def main() -> int:
             )
             return 1
 
+    # ...and the other way round: every branch needs a sample.
+    #
+    # The check above walks the sample and asks the decoder about each
+    # value, so a branch nothing samples is never asked about. The panel
+    # branch was added with no sample and this script said "every
+    # sampled value has a decoder branch" -- true, and useless. An
+    # unexercised branch is the one that ships broken, which is the
+    # whole history of this integration.
+    branches = set(re.findall(r'\$_rpm\.event\s*==\s*"([a-z]+)"', decoder_text))
+    sampled = seen.get("event", set())
+    missing = sorted(branches - set(sampled))
+    if missing:
+        print(
+            f"{DECODER.name}: decoder branches with no sample event: "
+            f"{', '.join(missing)}. Add one to {SAMPLE.name} so the "
+            f"branch is exercised; an unchecked branch is the one that "
+            f"ships broken.",
+            file=sys.stderr,
+        )
+        return 1
+    print(f"every decoder branch has a sample: {len(branches)} branches")
+
     total = sum(len(v) for v in seen.values())
     fields = ", ".join(f"{f} ({len(v)})" for f, v in sorted(seen.items()))
     print(f"every sampled value has a decoder branch: {total} across {fields}")

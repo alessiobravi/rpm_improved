@@ -158,7 +158,7 @@ path.
 | Ours | WCS path | Note |
 |---|---|---|
 | `product` | `event.module` = `rpm-improved` | what to **query** on; the rules select on `event.dataset` |
-| — | `event.dataset` | `rpm-improved.waf` / `.audit` / `.probe` / `.test` |
+| — | `event.dataset` | `rpm-improved.waf` / `.audit` / `.panel` / `.probe` / `.test` |
 | `at` | `@timestamp` | |
 | `source_ip` | `source.ip` | |
 | `host` | `url.domain` | a bare IP means it was aimed at the address |
@@ -391,3 +391,43 @@ path, so a query for it cannot match even when everything works. The
 index is `wazuh-events-v5-<category>`, and the category comes from the
 decoder, so the first event that lands names the index and proves
 delivery in the same step.
+
+## The panel dataset, and why you want a rule on it
+
+`rpm-improved.panel` carries inspection events for the control plane's
+own API: an administrator using the panel, inspected by the engine
+because the panel is published through this proxy like any other site.
+
+On the lab that was **85% of everything this feed produced** — 25,493 of
+29,980 events, mostly one browser polling `/api/v1/presence` and
+matching the `priority` header Chrome sends on every request.
+
+Separating it is not a filter and nothing is dropped. Severity is
+carried through untouched, for one reason worth stating plainly:
+
+```
+routed to .panel   20,405 Info   5,088 Medium
+left on .waf        4,299 Critical   78 Medium   44 High   66 Info
+```
+
+**Five thousand of them are Medium, not Info.** A severity filter would
+have looked reasonable and thrown away the management plane's entire
+middle band. So the events arrive whole, labelled as what they are, and
+the floor is yours to set.
+
+**Write a rule on this dataset.** An attack on the control plane is the
+highest-value event this product can report — it is the host that holds
+every certificate and every tenant's configuration. A sensible shape is
+severity `Medium` and above on `event.dataset: rpm-improved.panel`,
+which on the measurements above is roughly 5,000 events a week of
+ordinary administration, so threshold it rather than alerting on each.
+
+### What is NOT routed here
+
+Only hosts whose upstream is the control plane. A tenant proxying their
+own application at `/api/v1/` is untouched and their attacks stay
+attacks — verified on the lab by driving the same path against a
+non-panel host and confirming it arrived as `rpm-improved.waf`.
+
+That scoping is the whole safety of this dataset. Routing on the path
+alone would have reclassified a customer's incident as our own plumbing.

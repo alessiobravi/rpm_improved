@@ -56,6 +56,22 @@ times for the same reason.
 
 **Reload the decoder** to pick this up. No index change is needed.
 
+The control plane's own API now forwards under its own kind, on
+`rpm-improved.panel`. An administrator using the panel generates engine
+events, and on the lab those were **85% of the entire feed** — 25,493 of
+29,980, mostly one browser matching the `priority` header Chrome sends
+on every request. On the attack dataset they buried the 44 High and
+4,299 Critical events beside them, and the first burst rule written
+against this feed would have fired on that browser continuously and on a
+real scanner never.
+
+Nothing is dropped and severity is preserved: 5,088 of the reclassified
+events are Medium, so a severity filter would have discarded the
+management plane's middle band. Scoped to hosts whose upstream is the
+control plane, so a tenant proxying their own application at `/api/v1/`
+keeps their attacks — verified by driving the same path at a non-panel
+host and confirming it still arrived as an attack.
+
 A decoder that fails to parse costs the **feed**, not merely the change:
 the engine keeps the previous version and ingestion stops entirely. Ours
 cost 36 minutes of events on 20 December, against a longest natural gap

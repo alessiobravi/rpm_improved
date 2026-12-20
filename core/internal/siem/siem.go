@@ -161,6 +161,31 @@ func (f *Forwarder) Attack(fields map[string]any) {
 // path on that node is alive, and a collector can file it or ignore
 // it; quietly discarding events is the failure this feed exists to
 // avoid.
+// Panel sends an inspection event on the control plane's own API.
+//
+// Delivered, never dropped, and under its own kind for the same reason
+// the probe is: on the waf dataset it is an attack on a site, and a
+// collector's rules say so. Measured on the lab, 86% of everything this
+// feed produced was one browser polling /api/v1/presence, matching a
+// header Chrome sends on every request -- 17,163 events in a 20,000
+// event window, every one of them Info, every one of them our own
+// administrator moving around their own panel.
+//
+// That is not a nuisance, it is a hazard: it buries the 20 High and 35
+// Medium events in the same window, and the first burst rule written
+// against this feed would have alerted on that browser continuously and
+// on an actual scanner never.
+//
+// Severity is preserved and nothing is filtered, so an attack on the
+// panel is still reported with the severity it had -- it simply arrives
+// labelled as what it is, on a dataset a rule can put a floor under.
+func (f *Forwarder) Panel(fields map[string]any) {
+	if !f.Enabled() {
+		return
+	}
+	f.queue("panel", fields)
+}
+
 func (f *Forwarder) Probe(fields map[string]any) {
 	if !f.Enabled() {
 		return

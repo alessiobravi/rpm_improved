@@ -422,3 +422,58 @@ func agentOrNil(id string) *string {
 	}
 	return &id
 }
+
+// IsPanelAPI reports whether an event is the control plane's own API
+// being called on a host that forwards to the control plane.
+//
+// Both halves are required, and the host half is the one that matters.
+// "/api/v1/" is not ours in any meaningful sense: a tenant proxying
+// their own application behind this is entitled to serve that path, and
+// an attack on it is exactly the attack a WAF exists to report. Routing
+// on the path alone would reclassify a customer's incident as our own
+// plumbing -- the same silent loss this feed is written against, with a
+// worse blast radius, because it would hide an attack rather than a
+// field.
+//
+// So the host must be one whose upstream is rpm-core, which is the same
+// scope EnsurePanelException uses, and that set is what PanelHosts
+// returns.
+func IsPanelAPI(uri string, panelHosts map[string]bool, host string) bool {
+	if !panelHosts[host] {
+		return false
+	}
+	return strings.HasPrefix(uri, "/api/v1/")
+}
+
+// PanelHosts returns the hostnames that forward to the control plane.
+//
+// The same selection EnsurePanelException uses, so the two cannot drift
+// apart: a host is the panel's if any of its upstream servers is
+// rpm-core.
+// The error is returned rather than swallowed. An empty set here is
+// indistinguishable from "this installation publishes no panel", and
+// both would route every panel request to the attack dataset -- which
+// is the current behaviour, so the bug would look exactly like success.
+func (s *Store) PanelHosts(ctx context.Context, tenant int64) (map[string]bool, error) {
+	out := map[string]bool{}
+	// domains is a text[], so it is unnested: a panel published under
+	// two names is two hostnames, both of them ours.
+	rows, err := s.Pool.Query(ctx, `
+		SELECT DISTINCT d
+		  FROM proxy_host h
+		  JOIN upstream u ON u.id = h.upstream_id
+		  JOIN upstream_server v ON v.upstream_id = u.id
+		  CROSS JOIN LATERAL unnest(h.domains) AS d
+		 WHERE h.tenant_id = $1 AND v.host = 'rpm-core'`, tenant)
+	if err != nil {
+		return out, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var d string
+		if rows.Scan(&d) == nil {
+			out[d] = true
+		}
+	}
+	return out, rows.Err()
+}

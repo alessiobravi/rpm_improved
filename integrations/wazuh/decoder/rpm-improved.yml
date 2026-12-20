@@ -262,6 +262,49 @@ normalize:
       - log.level: $_rpm.severity
 
   # ---------------------------------------------------------------
+  # The control plane's own API, inspected.
+  #
+  # An administrator using the panel generates engine events, because
+  # the panel is published through this proxy like any other site and
+  # the engine inspects it like any other traffic. On the lab that was
+  # 86% of everything the feed produced: 17,163 events in a 20,000
+  # event window, one browser polling /api/v1/presence, matching the
+  # 'priority' header Chrome sends on every request. All Info, all
+  # Detect, all our own operator moving around their own panel.
+  #
+  # On rpm-improved.waf those bury the traffic that matters -- 20 High
+  # and 35 Medium in the same window -- and the first burst rule
+  # written against this feed would have fired on that browser
+  # continuously and on a real scanner never.
+  #
+  # Scoped at the source to hosts whose upstream is the control plane,
+  # so a tenant proxying their own application at /api/v1/ is NOT
+  # routed here: their attack stays an attack. That scoping is the
+  # whole safety of this dataset.
+  #
+  # Severity is carried through untouched. An attack on the panel is
+  # still reported with the severity the engine gave it; it arrives
+  # labelled as management-plane traffic so a rule can put a floor
+  # under it, rather than being hidden or dropped.
+  # ---------------------------------------------------------------
+  - check: $_rpm.event == "panel"
+    map:
+      - event.kind: event
+      - event.category: array_append(web)
+      - event.dataset: rpm-improved.panel
+      - event.action: panel-request
+      - event.outcome: success
+      - event.id: $_rpm.event_id
+      - source.ip: $_rpm.source_ip
+      - url.path: $_rpm.uri
+      - http.request.method: $_rpm.method
+      - rule.name: $_rpm.matched
+      - log.level: $_rpm.severity
+      - observer.name: $_rpm.node
+      - observer.type: proxy
+      - observer.serial_number: to_string($_rpm.node_id)
+
+  # ---------------------------------------------------------------
   # The forwarding test, so a pipeline can be proven end to end.
   # ---------------------------------------------------------------
   - check: $_rpm.event == "test"

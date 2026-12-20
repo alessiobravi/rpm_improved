@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"sync"
 	"time"
 
 	"github.com/alessiobravi/rpm_improved/core/internal/model"
@@ -419,6 +420,37 @@ func cmdServe() error {
 	// Attack events arrive here. Without a target the policy does not name us
 	// and the feed stays empty, which is better than half-populated.
 	if cfg.EventsTarget != "" {
+		// Which hostnames are this installation's own panel.
+		//
+		// Cached because the alternative is a query per inspection
+		// event, and this feed does tens of thousands a day. Thirty
+		// seconds, so a panel published a moment ago starts being
+		// recognised without a restart.
+		//
+		// A failed lookup keeps the previous answer rather than an
+		// empty one. Empty means "no panel here", which is a real
+		// state, so a database blip would silently reclassify every
+		// panel request as an attack on a site -- the louder failure,
+		// but still one nothing would report.
+		var panelMu sync.Mutex
+		panelCache := map[int64]map[string]bool{}
+		panelAt := map[int64]time.Time{}
+		panelHosts := func(ctx context.Context, tid int64) map[string]bool {
+			panelMu.Lock()
+			defer panelMu.Unlock()
+			if at, ok := panelAt[tid]; ok && time.Since(at) < 30*time.Second {
+				return panelCache[tid]
+			}
+			h, err := s.PanelHosts(ctx, tid)
+			if err != nil {
+				log.Error("looking up the panel's own hostnames failed; "+
+					"keeping the previous answer", "err", err, "tenant", tid)
+				return panelCache[tid]
+			}
+			panelCache[tid] = h
+			panelAt[tid] = time.Now()
+			return h
+		}
 		go func() {
 			sink := func(ctx context.Context, remote net.Addr, e *events.Event) {
 				// WHOSE event is this? The site it hit says so.
@@ -522,9 +554,12 @@ func cmdServe() error {
 					out["node"] = obs.Name
 					out["node_id"] = obs.ID
 				}
-				if store.IsInternalURI(e.URI) {
+				switch {
+				case store.IsInternalURI(e.URI):
 					fwd.Probe(out)
-				} else {
+				case store.IsPanelAPI(e.URI, panelHosts(ctx, tid), e.Host):
+					fwd.Panel(out)
+				default:
 					fwd.Attack(out)
 				}
 				svc.EmitAttack(map[string]any{
