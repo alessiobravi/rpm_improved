@@ -35,7 +35,7 @@ import pathlib
 import re
 import sys
 
-HERE = pathlib.Path(__file__).resolve().parent.parent / "integrations" / "wazuh5"
+HERE = pathlib.Path(__file__).resolve().parent.parent / "integrations" / "wazuh"
 DECODER = HERE / "decoder" / "rpm-improved.yml"
 SAMPLE = HERE / "sample-events.json"
 
