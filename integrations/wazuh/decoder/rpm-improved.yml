@@ -102,7 +102,7 @@ normalize:
       # name stay correlatable with the ones after it.
       - observer.name: $_rpm.node
       - observer.type: proxy
-      - observer.serial_number: $_rpm.node_id
+      - observer.serial_number: to_string($_rpm.node_id)
       - rule.description: $_rpm.matched
       - event.risk_score: $_rpm.threat_level
       # log.level is keyword, so the word belongs here.
@@ -194,8 +194,18 @@ normalize:
       # Which host or profile was changed, and any free text with it.
       # event.reason is keyword and takes all three, so no template
       # extension is needed.
+      #
+      # object_id is cast. It arrives as an integer and event.reason is a
+      # keyword path: the same shape that made observer.serial_number
+      # vanish, where two fields of a three-field block landed and the
+      # third was dropped at the index boundary with nothing logged. Here
+      # the integer meets a string inside concat() rather than at the
+      # boundary, so the failure mode may differ -- it may coerce, or it
+      # may leave event.reason holding only object_type. The cast is
+      # correct either way and costs nothing, which is the whole argument
+      # for it: the shipped decoders cast 126 times for this reason.
       - event.reason: $_rpm.object_type
-      - event.reason: concat($event.reason, " ", $_rpm.object_id)
+      - event.reason: concat($event.reason, " ", to_string($_rpm.object_id))
       - event.reason: concat($event.reason, " ", $_rpm.detail)
 
   # ---------------------------------------------------------------

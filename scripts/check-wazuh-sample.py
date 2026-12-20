@@ -127,6 +127,63 @@ def main() -> int:
     if unread:
         return 1
 
+    # A numeric value must not reach a keyword path uncast.
+    #
+    # The index is strict_allow_templates and each allowed path carries a
+    # type. A keyword path fed an integer is DROPPED -- not rejected, not
+    # logged. observer.serial_number was written beside observer.name and
+    # observer.type, in the same map block; the two string fields landed
+    # and the integer one simply did not appear in any document.
+    #
+    # The field-coverage check above cannot see this: the decoder reads
+    # node_id, correctly, and the loss happens after the decoder at the
+    # index boundary. Nothing we can run locally observes that boundary,
+    # so the types are recorded here instead, from the live mapping on
+    # .ds-wazuh-events-v5-security-000001.
+    #
+    # The shipped decoders cast 126 times for exactly this.
+    KEYWORD_PATHS = {
+        "observer.name", "observer.type", "observer.serial_number",
+        "observer.hostname", "observer.product", "observer.vendor",
+        "observer.version", "event.reason", "event.action", "event.dataset",
+        "event.module", "event.provider", "event.outcome", "event.kind",
+        "event.id", "rule.name", "rule.category", "rule.ruleset",
+        "rule.description", "url.domain", "url.path", "user.name",
+        "http.request.method",
+    }
+    numeric_fields = set()
+    for line in SAMPLE.read_text().splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        for k, v in json.loads(line).items():
+            if isinstance(v, (int, float)) and not isinstance(v, bool):
+                numeric_fields.add(k)
+
+    uncast = []
+    for m in re.finditer(r"-\s+([a-z_.]+):\s*(.+)$", decoder_text, re.M):
+        path, expr = m.group(1), m.group(2).strip()
+        if path not in KEYWORD_PATHS:
+            continue
+        for f in numeric_fields:
+            if not re.search(r"\$_rpm\.%s\b" % re.escape(f), expr):
+                continue
+            # to_string() around THIS field, not merely present in the line.
+            if not re.search(r"to_string\(\s*\$_rpm\.%s\b" % re.escape(f), expr):
+                uncast.append((path, f))
+
+    for path, f in uncast:
+        print(
+            f"{DECODER.name}: {path} is a keyword path and {f} is numeric in "
+            f"{SAMPLE.name}, with no to_string(). The value will be DROPPED at "
+            f"the index boundary -- no document, no error, and the fields "
+            f"written beside it will land, so the block will look like it "
+            f"worked.",
+            file=sys.stderr,
+        )
+    if uncast:
+        return 1
+
     total = sum(len(v) for v in seen.values())
     fields = ", ".join(f"{f} ({len(v)})" for f, v in sorted(seen.items()))
     print(f"every sampled value has a decoder branch: {total} across {fields}")

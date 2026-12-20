@@ -40,7 +40,26 @@ uses that rather than repeating the lookup: two lookups would be two
 answers the first time they disagreed, and nothing would have reported
 the disagreement.
 
+`observer.serial_number` and the audit identifier in `event.reason` are
+cast with `to_string()`. Both arrive as integers and both target keyword
+paths, where a numeric value is **dropped at the index boundary** — not
+rejected, not logged. `observer.serial_number` was written in the same
+map block as `observer.name` and `observer.type`: the two string fields
+landed on every event and the integer one appeared in no document at
+all, so the block looked like it worked.
+
+The sample check now records the keyword paths this decoder writes and
+fails when a numeric sample value reaches one uncast. It cannot observe
+the index boundary — nothing we can run locally can — so the types are
+recorded from a live 5.0 mapping instead. The shipped decoders cast 126
+times for the same reason.
+
 **Reload the decoder** to pick this up. No index change is needed.
+
+Updating decoder content is **two writes**: the document in the indexer
+does not re-materialise it for the engine, which keeps running the
+previous version until the materialised file is written and the manager
+restarted.
 
 ## v0.9.0 — 20 December 2026
 
