@@ -7,7 +7,47 @@ while it is below 1.0: the interface may still change between minor
 versions, and anything that does will be said here plainly rather than
 left for you to find.
 
-## Unreleased
+## v0.9.2 — 21 December 2026
+
+### The agent setup commands, filled in
+
+Onboarding a Wazuh agent is four steps and a long runbook, and the step
+that goes wrong is the one a panel can help with.
+
+The field on the SIEM screen asks for the path RPM writes to, which is
+inside the container: `/var/log/rpm/events.json`. The agent runs on the
+host and cannot see that path at all — it has to be told the Docker
+volume underneath. The two look interchangeable, the agent reports
+success either way, and the feed stays empty. Days of this integration
+went to exactly that mistake.
+
+The screen now does the translation and hands over the `<localfile>`
+block with the right path already in it, beside the compose fragment
+that makes the live agent panel work at all.
+
+It is not a wizard. Installing the agent and redeeming an enrolment
+token stay on the command line, because both are privileged work on the
+host and the token is a credential from a manager this product has no
+relationship with. Those steps say what they need and link the runbook
+rather than generating a command that cannot be right.
+
+Three things it refuses to guess: a feed that is not on the stock
+`rpm_events` volume is reported as untranslatable rather than guessed
+at; the `wazuh` group id is shown with `getent` beside it, because 988
+is common and not universal; and the compose fragment warns that a
+pasted `volumes:` list replaces rather than merges, which would cost an
+operator every other mount on that service.
+
+Nothing on the Wazuh side changes. No decoder reload, no index change.
+
+### Also
+
+The README advertised the rollout engine as "attack on purpose", which
+could be read as the product attacking something. `docs/FEATURES.md` has
+said **prove blocking** since that wording was agreed; the README was
+missed.
+
+## v0.9.1 — 20 December 2026
 
 ### Which frontend saw the attack
 
