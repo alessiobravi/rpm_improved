@@ -289,9 +289,21 @@ RG_CACHE=$(mkhost regress-cache.test ",\"cache_profile_id\":${CP:-null}")
 if [ -n "$RG_HOST" ]; then
   curl -s "${A[@]}" -H "Content-Type: application/json" -X POST "$B/apply" \
     --data-binary '{"message":"regression fixtures"}' -o /dev/null
-  sleep 4
+  # Long enough for the reload window to close. ADR-011 measured the WAF
+  # gap at up to 4.9s; measured again here, clean traffic is REFUSED for
+  # about six seconds after a real change -- empty replies, not slow ones
+  # -- so four seconds landed inside the window, curl returned 52, and
+  # set -e killed the suite before the cache, shaping and mTLS sections
+  # ran at all. Every run since has reported no failures because no
+  # checks happened, which is the failure mode this file keeps warning
+  # about and kept having.
+  sleep 12
+  # A blip here must fail THIS check, not the run. Without the guard an
+  # empty reply exits the suite mid-section and the sections after it are
+  # silently skipped.
   rgc() { curl -s -o /dev/null -w "%{http_code}" --max-time 8 \
-          -H "Host: regress-shape.test" "http://127.0.0.1:${RPM_PROXY_PORT:-8080}$1"; }
+          -H "Host: regress-shape.test" "http://127.0.0.1:${RPM_PROXY_PORT:-8080}$1" \
+          || echo "000"; }
   # "|| true" on the grep, not decoration. Under pipefail a grep that
   # matches nothing returns 1, the command substitution fails, set -e
   # fires, and the suite stops dead -- which reads as "no failures"

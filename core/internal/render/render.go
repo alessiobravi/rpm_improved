@@ -500,7 +500,19 @@ func Render(b model.Bundle) (*Result, error) {
 	// Access lists: one htpasswd file each, plus a snippet per host that uses it.
 	snippets := map[int64]string{}
 	for _, al := range b.AccessLists {
-		snip, err := exec("access_list.conf.tmpl", al)
+		// The template also needs the GLOBAL allowlist, which lives on
+		// the bundle rather than on the access list. Passing the access
+		// list alone made .GlobalAllowlist a field that does not exist,
+		// and text/template reports that at EXECUTION time, not when the
+		// template is parsed -- so the installation stayed renderable
+		// until somebody created their first access list, and then every
+		// apply failed, including ones that had nothing to do with it.
+		//
+		// Embedded so the access list's own fields keep their names.
+		snip, err := exec("access_list.conf.tmpl", struct {
+			model.AccessList
+			GlobalAllowlist []string
+		}{al, b.GlobalAllowlist})
 		if err != nil {
 			return nil, fmt.Errorf("access list %d: %w", al.ID, err)
 		}

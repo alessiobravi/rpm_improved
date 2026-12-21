@@ -145,6 +145,40 @@ services:
       - rpm-lab-backups:/var/lib/rpm-backups
       # The country database CrowdSec already keeps, read-only.
       - cs-data:/crowdsec-data:ro
+  # A second proxy, so the multi-node checks have two nodes to be about.
+  # scripts/lab-fixture.sh registers edge-b at this name and apply refuses
+  # to proceed while any enabled node is unreachable -- so without this
+  # service the fixture builds a lab that cannot roll anything out, and
+  # every end-to-end check downstream fails for that one reason.
+  rpm-proxy-b:
+    image: rpm-proxy:dev
+    container_name: rpm-lab-proxy-b
+    restart: unless-stopped
+    depends_on: [rpm-lab-echo]
+    environment:
+      - RPM_AGENT_LISTEN=0.0.0.0:9443
+      - RPM_APPSEC_POLICY_DIR=/etc/cp/conf
+    volumes:
+      - rpm-lab-bundles-b:/var/lib/rpm
+      - ./nginx-conf:/etc/nginx/http.d:ro
+      - ./appsec-config:/etc/cp/conf
+
+  # CrowdSec. This file's own env turns CrowdSec ON, which makes the
+  # renderer point nginx's access log at crowdsec:514 -- and nginx refuses
+  # a config naming a syslog host it cannot resolve, so validation failed
+  # and nothing could be applied. The engine has to be here for the
+  # settings here to be true.
+  crowdsec:
+    image: rpm-crowdsec:dev
+    container_name: rpm-lab-crowdsec
+    restart: unless-stopped
+    environment:
+      - COLLECTIONS=crowdsecurity/nginx crowdsecurity/base-http-scenarios
+      - BOUNCER_KEYS=${BOUNCER_KEYS:-}
+      - MACHINES=${MACHINES:-}
+    volumes:
+      - cs-data:/crowdsec-data
+
   rpm-lab-echo:
     image: rpm-lab-echo:dev
     container_name: rpm-lab-echo
@@ -157,3 +191,4 @@ volumes:
     name: rpm-lab_cs-data
   rpm-lab-pgdata: {}
   rpm-lab-bundles: {}
+  rpm-lab-bundles-b: {}

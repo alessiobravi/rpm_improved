@@ -10,6 +10,20 @@
 # configuration" is not a recovery plan.
 set -euo pipefail
 
+# Where this script's durable output goes -- passwords, the token, the
+# cookie jar. Defined HERE because the owner-creation step below writes
+# into it, and that step runs long before the section that describes it.
+#
+# It used to be assigned down there, which worked on every lab that
+# already had an owner, because then the write is skipped. On a genuinely
+# empty database -- the one case this script exists for -- it aborted on
+# an unbound variable. A fixture that cannot rebuild from nothing is the
+# thing the comment below warns about, and it was this file.
+#
+# /opt/rpm-lab is where the lab's other durable state already lives.
+STATE="${RPM_LAB_STATE:-/opt/rpm-lab}"
+mkdir -p "$STATE"; chmod 700 "$STATE"
+
 IP=$(docker inspect rpm-lab-core --format '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' | awk '{print $1}')
 B="http://$IP:8081/api/v1"
 
@@ -41,6 +55,7 @@ fi
 docker exec rpm-lab-db psql -U rpm -d rpm -c \
   "UPDATE tenant SET slug='default' WHERE slug IS NULL OR slug='';" >/dev/null
 
+
 # --- an owner, and a token for the regression --------------------------------
 # The real owner is created once if absent and never touched again --
 # in particular its password is never reset by this script.
@@ -63,6 +78,38 @@ echo "$TOK" > "$STATE/m1tok"
 say "token minted" "$STATE/m1tok"
 
 A=(-H "Authorization: Bearer $TOK" -H "Content-Type: application/json")
+# `rpm-core seed` grants the tenant nothing, so every capability the
+# fixture goes on to configure is refused with "not enabled for this
+# tenant". Creating a tenant through the API grants all of it (orgs.go),
+# which is why the gap is invisible in the product and shows up only
+# here: seed is a lab shortcut that predates entitlements and was never
+# taught about them.
+#
+# Placed after the token exists, because the list is ASKED FOR rather
+# than written here. A literal list was right for about four minutes: it
+# was copied from the source, the source had three more, and the fixture
+# failed on the first one it had not been told about. Whatever the build
+# declares is what the tenant gets.
+CAPS=$(curl -s "${A[@]}" "$B/capabilities" | python3 -c "
+import json,sys
+try:
+    d = json.load(sys.stdin)
+    ks = [c['key'] for c in d] if isinstance(d, list) else [c['key'] for c in d.get('capabilities', [])]
+    print(','.join(k for k in ks if k))
+except Exception:
+    pass")
+[ -n "$CAPS" ] || { echo "could not read the capability list from the build" >&2; exit 1; }
+docker exec rpm-lab-db psql -U rpm -d rpm -c \
+  "INSERT INTO tenant_capability (tenant_id, capability)
+   SELECT t.id, c FROM tenant t
+     CROSS JOIN unnest(string_to_array('$CAPS', ',')) AS c
+    WHERE t.slug='default'
+   ON CONFLICT DO NOTHING;" >/dev/null
+docker exec rpm-lab-db psql -U rpm -d rpm -c \
+  "INSERT INTO tenant_node (tenant_id, node_id)
+   SELECT t.id, n.id FROM tenant t CROSS JOIN node n WHERE t.slug='default'
+   ON CONFLICT DO NOTHING;" >/dev/null
+say "capabilities granted" "$CAPS"
 post() { curl -s "${A[@]}" -X POST "$B$1" --data-binary "$2"; }
 
 # --- a signed-in session -----------------------------------------------------
@@ -81,9 +128,8 @@ post() { curl -s "${A[@]}" -X POST "$B$1" --data-binary "$2"; }
 # could be checked -- at exactly the moment when checking mattered,
 # because the machine had just come back up.
 #
-# /opt/rpm-lab is where the lab's other durable state already lives.
-STATE="${RPM_LAB_STATE:-/opt/rpm-lab}"
-mkdir -p "$STATE"; chmod 700 "$STATE"
+# Set at the top of the script, not here: it is read while the owner is
+# created, which happens earlier.
 
 LABUSER='lab-fixture@rpm.invalid'
 # Generated per run rather than written here. This account holds the
@@ -131,7 +177,17 @@ docker exec rpm-lab-db psql -U rpm -d rpm -c "
          (1,'edge-b','http://rpm-proxy-b:9443',true)
   ON CONFLICT (tenant_id, name) DO UPDATE SET agent_url=EXCLUDED.agent_url, enabled=true;
 " >/dev/null
-say "nodes" "lab, edge-b"
+# `rpm-core seed` also registers a node called 'local' at 127.0.0.1:9443
+# -- the agent as seen from inside the CORE container, where nothing
+# listens. Apply refuses to proceed while any enabled node is
+# unreachable, correctly, so that one node blocks every rollout and the
+# failure names the node rather than the seed that invented it.
+#
+# Removed, not disabled: the suite counts the fleet, and a disabled node
+# is still a node.
+docker exec rpm-lab-db psql -U rpm -d rpm -c \
+  "DELETE FROM node WHERE name='local';" >/dev/null
+say "nodes" "lab, edge-b (seed's 'local' removed)"
 
 # --- protection profiles -----------------------------------------------------
 # Protection comes from a shared profile (ADR-013), so hosts need one or
@@ -191,7 +247,20 @@ for a in json.load(sys.stdin):
 # The fixture's one password. Generated rather than written here: this
 # file is public, and a literal would be a working credential for every
 # lab built from it. Override it if a test needs a known value.
-LAB_STAFF_PASSWORD="${LAB_STAFF_PASSWORD:-$(LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head -c 20)}"
+# Truncated by the shell rather than by `| head -c 20`. /dev/urandom
+# never ends, so head closes the pipe while tr is still writing, tr dies
+# of SIGPIPE, and `set -o pipefail` turns that into status 141 and an
+# abort -- but only sometimes, depending on which process is scheduled
+# first. It aborted this script here on a fresh lab after passing on
+# every lab that already had the fixture, which is the kind of failure
+# that gets called flaky instead of fixed. Nothing reads short now, so
+# nothing can be signalled.
+if [ -z "${LAB_STAFF_PASSWORD:-}" ]; then
+  _rand=$(head -c 256 /dev/urandom | LC_ALL=C tr -dc 'A-Za-z0-9')
+  LAB_STAFF_PASSWORD="${_rand:0:20}"
+  unset _rand
+  [ ${#LAB_STAFF_PASSWORD} -eq 20 ] || { echo "could not generate a password" >&2; exit 1; }
+fi
 ACL=$(aclby)
 [ -n "$ACL" ] || { upost /access-lists '{"name":"staff only","satisfy_any":false,"pass_auth":false,
   "rules":[{"directive":"allow","address":"172.18.0.0/16"},{"directive":"deny","address":"all"}],
