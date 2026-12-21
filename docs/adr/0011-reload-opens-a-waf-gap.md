@@ -1,6 +1,6 @@
 # ADR-011 — `nginx -s reload` opens a WAF enforcement gap
 
-**Status:** accepted · 2026-11-23 · amends ADR-005
+**Status:** accepted · 2026-11-23 · amends ADR-005 · **re-measured 2026-12-21, see the end**
 
 ## What was measured
 
@@ -61,3 +61,45 @@ a v1beta2 policy that parsed but never applied (ADR-010), a `custom-response` se
 accepted and ignored, and now a reload that leaves nginx healthy and the WAF absent. **Liveness is
 not enforcement.** Reaching a node and a node still inspecting are different facts, and only one of them is answered by asking for a page. That remains true would fail
 if protection were gone, and must never infer it from configuration existing.
+
+---
+
+## Re-measured — 2026-12-21
+
+The behaviour has changed, in both directions, and this page said the
+opposite of what now happens.
+
+Same method: requests at 100 ms intervals against a stack in `prevent`
+mode, across a real configuration change on an unrelated host.
+
+```
+attacks across a reload:    0 of 90 served 200    (none unprotected)
+                           33 of 90 refused
+clean traffic across one:  36 of 90 refused       window t+0.48s .. t+6.54s
+                           33 of 90 refused       window t+0.48s .. t+6.30s
+control, no apply:          0 of 60 refused
+```
+
+**The enforcement gap is closed.** Nothing was proxied through
+uninspected. The paragraph above saying attacks are served with 200
+during the window no longer describes the product.
+
+**Clean traffic is no longer unaffected.** It is refused — empty
+replies, not slow ones — for about six seconds, on every host the node
+serves, not only the host that changed. "Clean traffic is unaffected
+throughout" was true when written and is now false; it is left in place
+above rather than quietly edited, because a measurement is a record of
+what was seen on a day.
+
+So the trade moved: requests are no longer let through unprotected, they
+are dropped. For a WAF that is the safer failure, and for availability
+it is a worse one. Both facts belong in front of anyone deciding whether
+this is ready for their traffic, and the second one is not currently
+anywhere else in the documentation.
+
+Decision 1 above still holds and matters more now: rollout is serialised
+node by node, so the six seconds is never open on the whole fleet at
+once — on a single-node installation, which is what the install guide
+describes, there is no second node to carry the traffic.
+
+Certificate renewal still reloads, unattended, on a schedule.

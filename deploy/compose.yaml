@@ -1,7 +1,7 @@
 # RPM Improved — reference deployment.
 #
 # Upgrading is one variable (ADR-009):
-#   RPM_VERSION=0.9.2 docker compose pull && docker compose up -d
+#   RPM_VERSION=0.9.3 docker compose pull && docker compose up -d
 #
 # Optional profiles:
 #   --profile learning       open-appsec local learning + tuning

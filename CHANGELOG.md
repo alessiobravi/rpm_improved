@@ -7,7 +7,43 @@ while it is below 1.0: the interface may still change between minor
 versions, and anything that does will be said here plainly rather than
 left for you to find.
 
-## Unreleased
+## v0.9.3 — 21 December 2026
+
+### An access list no longer breaks every apply
+
+Creating one made the renderer fail, and with it every rollout
+afterwards, whether or not it had anything to do with access lists. The
+template reads the global allowlist, which lives on the bundle, and was
+handed the access list alone; Go resolves a template field when the
+template is executed rather than when it is parsed, so it built clean,
+started clean, and broke only for the first installation to create an
+access list.
+
+Present in 0.9.0, 0.9.1 and 0.9.2. Only access lists ATTACHED to a host
+enter the bundle, so an installation with one sitting unused is
+unaffected until the day somebody attaches it. If you have an access
+list you have not attached yet, this is the release to be on before you
+do.
+
+### The end-to-end suite runs again
+
+It had not been runnable from a clean database, so its 205 checks were
+guarding nothing -- which is how the defect above reached three
+releases. The fixture could not build from nothing, the lab stack was
+missing two services its own settings require, and the suite's wait
+after an apply was shorter than the window it waits for, so the run
+died mid-way and reported no failures because no checks had run.
+
+### Measured, not fixed
+
+A real configuration change refuses traffic on every host for about six
+seconds while nginx reloads and the inspection attachment hands over its
+workers. ADR-011 recorded this as a window where attacks passed through
+unprotected and clean traffic was unaffected. Measured again now, the
+opposite holds: nothing passes unprotected, and clean traffic is
+refused. Unattended certificate renewal reloads, so it applies there
+too.
+
 
 ### The agent's feed path is read, not assumed
 
