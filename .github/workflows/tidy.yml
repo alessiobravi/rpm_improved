@@ -1,0 +1,92 @@
+# Keeps the Actions log to releases.
+#
+# The log is read as a release history here: a list of what shipped and
+# when. Every push adds a CI run beside them, so after a working day the
+# releases are a minority of the list and the thing it is kept for is
+# the thing you have to hunt for.
+#
+# This cannot be a final step inside CI, which is the obvious design and
+# does not work: a run may only be deleted once it has COMPLETED, and a
+# run executing its own last step is in progress. It would get 4xx every
+# time, and the failure would be in the log it was meant to tidy.
+#
+# So it runs afterwards, on workflow_run, which fires once the run it
+# follows has reached a completed state and is therefore deletable.
+#
+# It cannot delete its own current run either, for the same reason. It
+# deletes its own EARLIER runs instead, so what is left behind is one
+# entry rather than a growing pile. That one is removed by the next
+# invocation. One is the floor for anything running inside this
+# repository; zero needs a trigger from outside it.
+name: Tidy the Actions log
+
+on:
+  workflow_run:
+    workflows: ["Build, test and scan"]
+    types: [completed]
+
+# Only the ability to delete runs. No contents, no packages, no token
+# that could push.
+permissions:
+  actions: write
+
+# One at a time. Two of these racing would both list the same runs and
+# the loser would spend its requests on 404s.
+concurrency:
+  group: tidy-actions-log
+  cancel-in-progress: false
+
+jobs:
+  tidy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Delete every completed run that is not a release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          SELF: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+
+          # Selected by the workflow FILE, never by the run's title.
+          #
+          # A title filter looks equivalent and is not: this repository's
+          # oldest release run is called "INITIAL PUBLIC RELEASE - v0.6.1"
+          # and does not begin with "Release". Anything keying on the name
+          # deletes it, and a release log is the one thing here with no
+          # second copy.
+          keep='.github/workflows/release.yml'
+
+          # in_progress runs are skipped rather than attempted: this run
+          # is one of them, and so is any CI run that started while this
+          # was waiting.
+          gh api --paginate "repos/$REPO/actions/runs?per_page=100" \
+            --jq ".workflow_runs[]
+                  | select(.path != \"$keep\")
+                  | select(.status == \"completed\")
+                  | select(.id != $SELF)
+                  | .id" > ids.txt || true
+
+          count=$(wc -l < ids.txt | tr -d ' ')
+          echo "to delete: $count"
+
+          failed=0
+          while read -r id; do
+            [ -n "$id" ] || continue
+            if gh api -X DELETE "repos/$REPO/actions/runs/$id" >/dev/null 2>&1; then
+              echo "  deleted $id"
+            else
+              echo "  could not delete $id"
+              failed=$((failed + 1))
+            fi
+          done < ids.txt
+
+          # Report what is actually left, rather than trusting the count
+          # of delete calls that returned success.
+          left=$(gh api --paginate "repos/$REPO/actions/runs?per_page=100" \
+            --jq "[.workflow_runs[] | select(.path != \"$keep\")] | length")
+          releases=$(gh api --paginate "repos/$REPO/actions/runs?per_page=100" \
+            --jq "[.workflow_runs[] | select(.path == \"$keep\")] | length")
+          echo "release runs kept: $releases"
+          echo "non-release runs remaining: $left (this run is one of them)"
+          echo "delete calls that failed: $failed"
