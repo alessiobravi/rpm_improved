@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { get } from "./api";
 
 // The commands for onboarding a Wazuh agent, filled in with this
 // installation's own values.
@@ -18,18 +19,26 @@ import { useState } from "react";
 // the feed stays empty. Four days of this integration went to exactly
 // that mistake. The snippet below does the translation.
 
-const CONTAINER_PREFIX = "/var/log/rpm/";
-const VOLUME_ROOT = "/var/lib/docker/volumes/rpm_events/_data/";
-
-export function hostPathFor(feed: string): { path: string; derived: boolean } {
-  const f = (feed || "").trim();
-  if (f.startsWith(CONTAINER_PREFIX)) {
-    return { path: VOLUME_ROOT + f.slice(CONTAINER_PREFIX.length), derived: true };
-  }
-  // A bind mount, or a path we do not recognise. Saying so is better
-  // than generating a confident wrong answer, which is the failure this
-  // whole screen exists to prevent.
-  return { path: f || CONTAINER_PREFIX + "events.json", derived: false };
+// The host path is ASKED FOR, not computed here.
+//
+// The first version of this built it from a hardcoded
+// /var/lib/docker/volumes/..., which is right on Docker and names a
+// directory that does not exist on Podman, where volumes live under
+// /var/lib/containers/storage. The operator would have been handed a
+// path the agent accepts and silently does nothing with -- the exact
+// failure this screen was written to prevent, reintroduced by the
+// screen.
+//
+// The control plane reads its own mount table instead and reports
+// whatever the runtime actually used, so this is correct on both
+// without anything having to detect which is in play.
+export function hostPathFor(feed: string, reported?: string):
+  { path: string; derived: boolean } {
+  const r = (reported || "").trim();
+  if (r) return { path: r, derived: true };
+  // Not resolvable. Shown as the container path with a warning rather
+  // than a confident guess, because a guess is read as a fact.
+  return { path: (feed || "").trim() || "/var/log/rpm/events.json", derived: false };
 }
 
 // Defined at module scope on purpose. Inside the component these would
@@ -66,6 +75,23 @@ function Snippet({ id, text, rows, copied, onCopy }:
 export function SiemSetup({ feed }: { feed: string }) {
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState("");
+  // Asked for once, when the block is first opened. The live panel
+  // above already polls this endpoint; this does not need to.
+  const [hostPath, setHostPath] = useState<string | undefined>(undefined);
+
+  useEffect(() => {
+    if (!open) return;
+    let gone = false;
+    // host_path is nested under "agent", as AgentPanel also reads it.
+    // Declared flat at first, which typechecked -- TypeScript believed
+    // the shape it was given -- and silently resolved to undefined, so
+    // the screen fell back to warning that the path could not be
+    // resolved while the API was returning it correctly.
+    get<{ agent?: { host_path?: string } }>("/siem/agent")
+      .then((s) => { if (!gone) setHostPath(s.agent?.host_path || ""); })
+      .catch(() => { if (!gone) setHostPath(""); });
+    return () => { gone = true; };
+  }, [open, feed]);
 
   const copy = (what: string, text: string) => {
     navigator.clipboard?.writeText(text).then(
@@ -73,12 +99,12 @@ export function SiemSetup({ feed }: { feed: string }) {
       () => undefined);
   };
 
-  const { path: hostPath, derived } = hostPathFor(feed);
+  const { path: shownPath, derived } = hostPathFor(feed, hostPath);
 
   const localfile =
     `  <localfile>\n` +
     `    <log_format>json</log_format>\n` +
-    `    <location>${hostPath}</location>\n` +
+    `    <location>${shownPath}</location>\n` +
     `  </localfile>`;
 
   const composeFragment =
@@ -116,16 +142,21 @@ export function SiemSetup({ feed }: { feed: string }) {
           <p className="hint">
             Inside <span className="mono">&lt;ossec_config&gt;</span> in{" "}
             <span className="mono">/var/ossec/etc/ossec.conf</span>.{" "}
-            {derived ? (<>
+            {hostPath === undefined ? (<>Resolving the host path…</>)
+              : derived ? (<>
               <b>Note the path is not the one in the box above.</b> RPM writes{" "}
               <span className="mono">{feed.trim()}</span> from inside its container;
-              the agent runs on the host and has to be given the Docker volume
-              underneath, which is what this says.
+              the agent runs on the host and cannot see that path at all. This is the
+              same file as the host sees it, read from this container&rsquo;s own mount
+              table — so it is whatever your container runtime actually used, not an
+              assumption about which one you run.
             </>) : (<>
-              <b>Check this path.</b> It is not on the stock{" "}
-              <span className="mono">rpm_events</span> volume, so this panel cannot
-              translate it — if you bind-mounted a host directory, use the host side
-              of that mount, not the container side.
+              <b>This path needs checking and is probably not right.</b> The host path
+              could not be resolved from the mount table, so what follows is the
+              container path — which the agent will accept and then read nothing from.
+              Find the host side of whatever carries{" "}
+              <span className="mono">{feed.trim() || "the feed"}</span> and use that
+              instead.
             </>)}
           </p>
           <Snippet id="localfile" text={localfile} rows={4}

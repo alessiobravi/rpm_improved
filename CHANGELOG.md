@@ -7,6 +7,29 @@ while it is below 1.0: the interface may still change between minor
 versions, and anything that does will be said here plainly rather than
 left for you to find.
 
+## Unreleased
+
+### The agent's feed path is read, not assumed
+
+The setup block shipped in 0.9.2 built the host path from a hardcoded
+`/var/lib/docker/volumes/...`. That is right on Docker and names a
+directory that does not exist under Podman, where volumes live beneath
+`/var/lib/containers/storage` — so a Podman operator would have been
+handed a path the agent accepts and then silently reads nothing from.
+The screen written to prevent that confusion was creating it.
+
+The control plane now reads its own mount table and reports what the
+runtime actually used, so the answer is right on both without anything
+having to detect which is in play. Bind mounts are handled by the same
+route, and a path that cannot be resolved is reported as needing a check
+rather than filled in with a guess.
+
+Nothing else about Podman is supported or claimed. The product talks to
+no container socket — deliberately, and it is said so in three places —
+so the remaining questions are the orchestrator and whether rootless
+user-namespace mapping breaks the `group_add` the agent panel depends
+on. Neither has been tested.
+
 ## v0.9.2 — 21 December 2026
 
 ### The agent setup commands, filled in

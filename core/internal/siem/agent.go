@@ -49,6 +49,101 @@ type AgentStatus struct {
 	Bytes     int64  `json:"bytes"`
 	Drops     int64  `json:"drops"`
 	WindowEnd string `json:"window_end,omitempty"`
+
+	// HostPath is the feed's path as the HOST sees it, which is the
+	// path the agent has to be given and is not the path above.
+	//
+	// Empty when it cannot be derived, which the screen reports rather
+	// than filling in with a guess.
+	HostPath string `json:"host_path,omitempty"`
+}
+
+// FeedHostPath translates a path inside this container to the path the
+// host sees, by reading this process's own mount table.
+//
+// The agent runs on the host and cannot see /var/log/rpm/events.json at
+// all; it has to be told the volume underneath. The two look
+// interchangeable, the agent reports success either way, and the feed
+// stays empty -- the single most expensive confusion in this
+// integration.
+//
+// Derived rather than assumed, because the assumption is wrong on
+// anything but Docker. The panel used to build this path from a
+// hardcoded /var/lib/docker/volumes/..., which under Podman names a
+// directory that does not exist, and hands the operator a config the
+// agent accepts and silently does nothing with. mountinfo's root field
+// is whatever the runtime actually used, so this is correct on both and
+// needs no detection of which one is in play.
+//
+// /proc/self/mountinfo, per mount:
+//
+//	ID parent major:minor ROOT MOUNTPOINT options... - fstype source
+//	                      ^^^^ ^^^^^^^^^^
+//
+// The longest mount point that contains the file wins, because mounts
+// nest and the nearest one is the one that carries it.
+func FeedHostPath(feed string) string {
+	return feedHostPathFrom("/proc/self/mountinfo", feed)
+}
+
+func feedHostPathFrom(mountinfo, feed string) string {
+	feed = strings.TrimSpace(feed)
+	if !strings.HasPrefix(feed, "/") {
+		return ""
+	}
+	b, err := os.ReadFile(mountinfo)
+	if err != nil {
+		return ""
+	}
+	bestRoot, bestPoint := "", ""
+	for _, line := range strings.Split(string(b), "\n") {
+		f := strings.Fields(line)
+		if len(f) < 5 {
+			continue
+		}
+		root, point := f[3], f[4]
+		// Octal escapes: the kernel writes \040 for a space and so on.
+		root, point = unescapeMount(root), unescapeMount(point)
+		if point != "/" && !strings.HasPrefix(feed, strings.TrimSuffix(point, "/")+"/") {
+			continue
+		}
+		if len(point) >= len(bestPoint) {
+			bestRoot, bestPoint = root, point
+		}
+	}
+	if bestPoint == "" || bestRoot == "" {
+		return ""
+	}
+	rel := strings.TrimPrefix(feed, strings.TrimSuffix(bestPoint, "/"))
+	return strings.TrimSuffix(bestRoot, "/") + rel
+}
+
+// unescapeMount undoes the kernel's octal escaping in mountinfo.
+func unescapeMount(s string) string {
+	if !strings.Contains(s, "\\") {
+		return s
+	}
+	var out strings.Builder
+	for i := 0; i < len(s); i++ {
+		if s[i] == '\\' && i+3 < len(s) {
+			var v int
+			ok := true
+			for _, c := range s[i+1 : i+4] {
+				if c < '0' || c > '7' {
+					ok = false
+					break
+				}
+				v = v*8 + int(c-'0')
+			}
+			if ok {
+				out.WriteByte(byte(v))
+				i += 3
+				continue
+			}
+		}
+		out.WriteByte(s[i])
+	}
+	return out.String()
 }
 
 // stateDir is where the agent's run directory is mounted. Overridable
@@ -68,15 +163,22 @@ func stateDir() string {
 // /var/lib/docker/volumes/rpm_events/_data/events.json are the same
 // file, and comparing full paths would always say no.
 func AgentState(feedPath string) AgentStatus {
+	// Resolved before the mount check, and reported either way. An
+	// operator whose state directory is NOT mounted is precisely the
+	// one who still needs to be told the host path, because they are
+	// the one who has not finished the setup.
+	hostPath := FeedHostPath(feedPath)
+
 	dir := stateDir()
 	if _, err := os.Stat(dir); err != nil {
 		return AgentStatus{
 			Visible: false,
 			Why: "the agent's run directory is not mounted into this container, " +
 				"so this panel cannot see what the agent is doing",
+			HostPath: hostPath,
 		}
 	}
-	out := AgentStatus{Visible: true}
+	out := AgentStatus{Visible: true, HostPath: hostPath}
 
 	// wazuh-agentd.state: key='value' lines.
 	if b, err := os.ReadFile(filepath.Join(dir, "wazuh-agentd.state")); err == nil {
